@@ -7,15 +7,17 @@ param probeIds array
 param webtestIds array
 param openerNames array
 param ticketNames array
+param extraOpenerNames array
 param appInsightsId string
 param workspaceId string
 param deploymentName string
 param notifyEmail string
 param includeDrills bool
+param probeEnabled bool
 param thresholds object
 param tags object
 
-resource openers 'Microsoft.Logic/workflows@2019-05-01' existing = [for name in openerNames: { name: name }]
+resource openers 'Microsoft.Logic/workflows@2019-05-01' existing = [for name in concat(openerNames, extraOpenerNames): { name: name }]
 
 resource notify 'Microsoft.Insights/actionGroups@2023-01-01' = {
   name: 'ag-img-notify'
@@ -35,7 +37,7 @@ resource opener 'Microsoft.Insights/actionGroups@2023-01-01' = {
   properties: {
     groupShortName: 'imgopener'
     enabled: true
-    logicAppReceivers: [for (name, i) in openerNames: {
+    logicAppReceivers: [for (name, i) in concat(openerNames, extraOpenerNames): {
       name: name
       resourceId: openers[i].id
       #disable-next-line use-resource-symbol-reference
@@ -80,9 +82,9 @@ var perRegion = flatten(map(range(0, length(regionKeys)), i => [
     description: 'Quota throttling. Never a Support case.'
   }
   {
-    name: 'img-hb-probe-${regionKeys[i]}', severity: 1, scope: probeIds[i], namespace: workflow, metric: 'RunsCompleted', agg: 'Total', op: 'LessThan', threshold: 1
-    window: 'PT15M', every: 'PT5M', dimensions: [], actions: toPeople, enabled: true
-    description: 'The probe stopped running. Monitoring gap, not a service outage.'
+    name: 'img-hb-probe-${regionKeys[i]}', severity: 1, scope: probeIds[i], namespace: workflow, metric: 'RunsSucceeded', agg: 'Total', op: 'LessThan', threshold: 1
+    window: 'PT15M', every: 'PT5M', dimensions: [], actions: toPeople, enabled: probeEnabled
+    description: 'No successful probe for 15 minutes: stopped, misconfigured, or a real outage that img-probe reports separately.'
   }
 ]))
 
@@ -179,7 +181,7 @@ resource logLatency 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [for (
     skipQueryValidation: true
     criteria: {
       allOf: [{
-        query: 'AzureDiagnostics | where _ResourceId =~ "${accountIds[i]}" and Category == "RequestResponse" | summarize p95 = percentile(DurationMs, 95) | where p95 > ${thresholds.logP95Ms}'
+        query: 'AzureDiagnostics | where _ResourceId =~ "${accountIds[i]}" and Category == "RequestResponse" and ResultSignature == "200" | summarize p95 = percentile(DurationMs, 95) | where p95 > ${thresholds.logP95Ms}'
         timeAggregation: 'Count'
         operator: 'GreaterThan'
         threshold: 0

@@ -18,12 +18,12 @@ Rule names are `img-<signal>-<region>`, where region is `us` or `eu`.
 | `5xx`, `avr` | platform | Foundry metrics `ModelRequests` and `ModelAvailabilityRate`. Same source, so they count once |
 | `dur`, `latency` | latency | Probe duration, Foundry diagnostic logs |
 
-## 2. Check, last 15 minutes, in parallel
+## 2. Check in parallel
 
-- Other fired `img-` alerts for the same region.
+- Every alert still firing in the same region, however long ago it started. This lookup is mandatory, run it exactly: `az rest --method get --url "https://management.azure.com/subscriptions/<subscription id>/providers/Microsoft.AlertsManagement/alerts?api-version=2019-03-01&targetResourceGroup=<resource group>&monitorCondition=Fired&timeRange=7d" --query "value[].{rule:properties.essentials.alertRule,start:properties.essentials.startDateTime}"`. If it fails, answer `insufficient_evidence`, never `downgrade` or `no_case`.
 - `az monitor metrics list --resource <foundry account id> --metric ModelRequests --filter "StatusCode eq '*'" --interval PT1M --offset 15m`
 - Metric `ModelAvailabilityRate` on the same account.
-- For `probe` alerts, the failure code of the latest failed run: `az rest --method get --url "https://management.azure.com<workflow id>/runs?api-version=2019-05-01&$top=3"`. `HTTP_401`, `HTTP_403` and `HTTP_404` point at probe configuration or access, not at an outage.
+- For `probe` alerts, the failure code of the latest failed run: `az rest --method get --url "https://management.azure.com<workflow id>/runs?api-version=2019-05-01&$top=3"`. `HTTP_0` means no response at all. Configuration errors (400, 401, 403, 404) end as Cancelled runs and never raise this alert.
 - Foundry logs in Log Analytics only when a latency alert needs them. Do not wait for log ingestion.
 
 ## 3. Decide
@@ -42,7 +42,7 @@ Missing Foundry metrics do not prove health. When the gateway is down, requests 
 
 ## 4. Drill convention
 
-An alert rule whose name starts with `img-drill-` and whose description starts with `DRILL:` is an approved exercise. Take the evidence named in that description as confirmed, count a failing probe in the same region as confirmed whatever its HTTP code, apply the table above, and write "DRILL" in the summary. `img-smoke-` rules are not drills: verify them like any other alert.
+An alert rule whose name starts with `img-drill-` and whose description starts with `DRILL:` is an approved exercise. Take the evidence named in that description as confirmed, count an `img-probe` alert that is still firing in the same region as confirmed, apply the table above, and write "DRILL" in the summary. `img-smoke-` rules are not drills: verify them like any other alert.
 
 ## 5. Report
 

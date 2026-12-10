@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 700" font-family="'Segoe UI','Malgun Gothic',sans-serif" font-size="14" fill="#1f2d3d">
+<title>Galaxy Image 장애 대응 최종 아키텍처</title>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5b6b7c"/></marker>
+<style>.c{fill:#fff;stroke:#cbd5e0}.h{font-weight:600;font-size:15px}.s{font-size:13px;fill:#4a5a6a}.l{fill:none;stroke:#5b6b7c;stroke-width:1.6;marker-end:url(#a)}.n{font-size:13px;font-weight:600;fill:#5b6b7c}</style>
+</defs>
+<rect width="1240" height="700" rx="14" fill="#f7f9fb"/>
+<text x="30" y="40" font-size="21" font-weight="600">최종 아키텍처</text>
+<text x="30" y="63" class="s">감지는 세 안이 같고, Case Opener가 Agent를 얼마나 기다리는지만 다릅니다</text>
+<text x="30" y="98" class="n">호출 대상</text><text x="262" y="98" class="n">감지 신호</text><text x="544" y="98" class="n">경보</text><text x="762" y="98" class="n">판정</text><text x="1024" y="98" class="n">케이스</text>
+
+<rect x="30" y="110" width="180" height="76" rx="8" class="c"/><text x="46" y="138" class="h">고객 GCP 앱</text><text x="46" y="161" class="s">텔레메트리 연동 없음</text>
+<rect x="30" y="240" width="180" height="100" rx="8" fill="#e8f2fc" stroke="#0078d4"/><text x="46" y="268" class="h">Foundry US</text><text x="46" y="291" class="s">East US 2</text><text x="46" y="313" class="s">키 인증 끔</text>
+<rect x="30" y="370" width="180" height="100" rx="8" fill="#e8f2fc" stroke="#0078d4"/><text x="46" y="398" class="h">Foundry EU</text><text x="46" y="421" class="s">Sweden Central</text><text x="46" y="443" class="s">키 인증 끔</text>
+<path class="l" d="M120 186V238"/>
+
+<g>
+<rect x="262" y="110" width="230" height="82" rx="8" fill="#e6f6f4" stroke="#0e8a7d"/><text x="276" y="136" class="h">probe</text><text x="276" y="158" class="s">반대 리전 Logic App이 5분마다</text><text x="276" y="178" class="s">관리 ID로 실제 이미지 요청</text>
+<rect x="262" y="204" width="230" height="82" rx="8" fill="#e6f6f4" stroke="#0e8a7d"/><text x="276" y="230" class="h">reach</text><text x="276" y="252" class="s">5개 지점에서 익명 POST</text><text x="276" y="272" class="s">401이면 정상, 키와 과금 없음</text>
+<rect x="262" y="298" width="230" height="82" rx="8" fill="#e6f6f4" stroke="#0e8a7d"/><text x="276" y="324" class="h">platform</text><text x="276" y="346" class="s">5xx와 가용률 메트릭</text><text x="276" y="366" class="s">같은 원천이라 1종으로 계산</text>
+<rect x="262" y="392" width="230" height="62" rx="8" fill="#fdf5e0" stroke="#b98900"/><text x="276" y="418" class="h">latency</text><text x="276" y="440" class="s">프로브 시간, 진단 로그 p95</text>
+<rect x="262" y="466" width="230" height="62" rx="8" fill="#eef1f4" stroke="#8a97a5"/><text x="276" y="492" class="h">quota (429)</text><text x="276" y="514" class="s">알림만, 케이스로 가지 않음</text>
+</g>
+<path class="l" d="M210 290H260"/><path class="l" d="M210 420H260"/>
+
+<rect x="544" y="110" width="166" height="418" rx="8" class="c"/><text x="560" y="138" class="h">Azure Monitor</text><text x="560" y="164" class="s">상태 저장 경보 규칙</text><text x="560" y="186" class="s">리전별로 분리</text>
+<text x="560" y="236" class="h">Action Group</text><text x="560" y="260" class="s">공통 경보 스키마</text><text x="560" y="282" class="s">담당자용과</text><text x="560" y="302" class="s">Opener용 2개</text>
+<path class="l" d="M492 151H542"/><path class="l" d="M492 245H542"/><path class="l" d="M492 339H542"/><path class="l" d="M492 423H542"/><path class="l" d="M492 497H542"/>
+
+<rect x="762" y="110" width="210" height="236" rx="8" fill="#e8f2fc" stroke="#0078d4" stroke-width="2"/><text x="778" y="138" class="h">Case Opener</text><text x="778" y="160" class="s">Logic App, 동시 실행 제한 없음</text>
+<text x="778" y="194" font-size="13.5"><tspan font-weight="600">Sev A</tspan> probe, reach, platform</text><text x="778" y="214" font-size="13.5">중 2종 이상이 함께 발생</text>
+<text x="778" y="242" font-size="13.5"><tspan font-weight="600">Sev B</tspan> platform 또는 latency</text>
+<text x="778" y="270" font-size="13.5"><tspan font-weight="600">없음</tspan> probe만, reach만</text>
+<text x="778" y="304" class="s">마감은 경보 발생 시각부터 계산</text><text x="778" y="324" class="s">조회 실패 시 규칙대로 진행</text>
+<path class="l" d="M710 220H760"/>
+
+<rect x="762" y="408" width="210" height="120" rx="8" fill="#f1ebfa" stroke="#6b3fa0"/><text x="778" y="436" class="h">Azure SRE Agent</text><text x="778" y="459" class="s">읽기 전용, Review 모드</text><text x="778" y="481" class="s">경보마다 따로 조사 (병합 끔)</text><text x="778" y="503" class="s">한 줄 JSON 판정으로 종료</text>
+<path class="l" d="M710 468H760"/><path class="l" d="M867 408V348"/><text x="877" y="383" class="s">판정 조회 (10초 간격)</text>
+
+<rect x="1024" y="110" width="186" height="236" rx="8" fill="#e8f2fc" stroke="#0078d4" stroke-width="2"/><text x="1040" y="138" class="h">Ticket 워크플로</text><text x="1040" y="160" class="s">동시 실행 1개</text><text x="1040" y="194" font-size="13.5">실행 이력이 곧 장부</text><text x="1040" y="222" font-size="13.5">60분 안의 중복 차단</text><text x="1040" y="250" font-size="13.5">US, EU 동시 장애 1건</text><text x="1040" y="278" font-size="13.5">B에서 A로 격상</text>
+<path class="l" d="M972 220H1022"/>
+<rect x="1024" y="408" width="186" height="120" rx="8" class="c" stroke-dasharray="6 4"/><text x="1040" y="436" class="h">Azure Support API</text><text x="1040" y="459" class="s">dryRun=false일 때만</text><text x="1040" y="481" class="s">랩에서는 호출 안 함</text>
+<path class="l" stroke-dasharray="6 4" d="M1117 346V406"/>
+
+<rect x="262" y="572" width="948" height="98" rx="8" class="c"/><text x="280" y="600" class="h">담당자 알림 (케이스와 별개)</text>
+<text x="280" y="625" class="s">probe, reach, 429 경보 · Opener나 Ticket 워크플로 실행 실패 · 15분간 성공한 프로브 없음</text>
+<text x="280" y="648" class="s">프로브의 400, 401, 403, 404는 설정 오류로 보고 담당자에게만 알리며, 장애 증거로 세지 않습니다</text>
+<path class="l" d="M627 528V570"/>
+</svg>

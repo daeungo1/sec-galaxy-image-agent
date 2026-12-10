@@ -1,12 +1,15 @@
 """Lab drills for Galaxy Image incident response. Needs only Python 3.10+ and a signed-in Azure CLI.
 
   python tests/drill.py health                     probe, metric and rule state
-  python tests/drill.py probe us broken|ok         point the probe at a missing or the real deployment
+  python tests/drill.py probe us broken|ok         point the probe at an unreachable or the real endpoint
   python tests/drill.py run-probe us               start one probe run now
   python tests/drill.py traffic us 3               send image requests one by one with your own identity
   python tests/drill.py burst us 10                send image requests in parallel to provoke real HTTP 429
   python tests/drill.py rule img-drill-platform-us on|off
   python tests/drill.py plan on|off                enable or disable the SRE response plan
+  python tests/drill.py dedupe 10                  dry-run dedupe window in minutes (60 in production)
+  python tests/drill.py clear img-drill-platform-us
+  python tests/drill.py settle 2026-12-10T13:30Z img-probe-us
   python tests/drill.py report 2026-12-10T13:30Z [file.json]
 """
 import concurrent.futures
@@ -130,12 +133,26 @@ def seconds(a, b):
     return int((parse(b) - parse(a)).total_seconds())
 
 
-def set_probe(region, state):
-    url = f"{workflow('la-img-probe-' + region)}?api-version=2019-05-01"
+def set_parameter(name, parameter, value):
+    url = f"{workflow(name)}?api-version=2019-05-01"
     w = must(call("GET", url))
-    w["properties"]["parameters"]["model"]["value"] = "drill-missing-deployment" if state == "broken" else "galaxy-image"
+    w["properties"]["parameters"][parameter] = {"value": value}
     keep = {k: w["properties"][k] for k in ("state", "definition", "parameters")}
     must(call("PUT", url, {"location": w["location"], "tags": w.get("tags"), "identity": {"type": "SystemAssigned"}, "properties": keep}))
+
+
+def set_probe(region, state):
+    set_parameter(f"la-img-probe-{region}", "endpoint", "https://drill.invalid/" if state == "broken" else f"https://{account(region)['name']}.openai.azure.com/")
+
+
+def set_dedupe(minutes):
+    """Lab only: shorten the window so that one scenario does not swallow the next one's case."""
+    for w in listing(f"{scope()}/{LOGIC}?api-version=2019-05-01"):
+        if "ticket" in w["name"]:
+            live = must(call("GET", f"{workflow(w['name'])}?api-version=2019-05-01"))["properties"]["parameters"]
+            if live["dryRun"]["value"] is not True:
+                raise SystemExit(f"{w['name']} is not in dry run; refusing to change it")
+            set_parameter(w["name"], "dedupeMinutes", int(minutes))
 
 
 def set_rule(name, state):
@@ -215,6 +232,33 @@ def report(since, path=None):
         print(" ", b["fired"][11:], b["rule"], "| start", b["started"][11:], "end", b["end"][11:], "|", b["status"], b["decision"], (b["created"] or {}) and b["created"].get("name"))
 
 
+def settle(since, *rules):
+    """Wait until every named rule fired after `since` and no Case Opener run is still active."""
+    names = [w["name"] for w in listing(f"{scope()}/{LOGIC}?api-version=2019-05-01") if "opener" in w["name"] or "baseline" in w["name"]]
+    limit = time.time() + 2400
+    while time.time() < limit:
+        _tokens.clear()
+        fired = {a["rule"] for a in alerts(since)}
+        if fired.issuperset(rules):
+            time.sleep(60)
+            if not any(r["properties"]["status"] in ("Running", "Waiting") for n in names for r in runs(n, since)):
+                return
+        time.sleep(20)
+    raise SystemExit(f"not settled; fired: {fired}")
+
+
+def clear(*rules):
+    """Wait until none of the named rules has a firing alert."""
+    limit = time.time() + 2400
+    while time.time() < limit:
+        _tokens.clear()
+        firing = {a["rule"] for a in alerts("2000") if a["condition"] == "Fired"} & set(rules)
+        if not firing:
+            return
+        time.sleep(20)
+    raise SystemExit(f"still firing: {firing}")
+
+
 def health():
     since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
     for region in ("us", "eu"):
@@ -235,6 +279,8 @@ def main(argv):
         health()
     elif cmd == "probe":
         set_probe(*rest)
+    elif cmd == "dedupe":
+        set_dedupe(*rest)
     elif cmd == "run-probe":
         must(call("POST", f"{workflow('la-img-probe-' + rest[0])}/triggers/every/run?api-version=2019-05-01"))
     elif cmd == "rule":
@@ -249,6 +295,10 @@ def main(argv):
         with concurrent.futures.ThreadPoolExecutor(int(rest[1])) as pool:
             for r in pool.map(image(rest[0]), range(int(rest[1]))):
                 print(*r)
+    elif cmd == "clear":
+        clear(*rest)
+    elif cmd == "settle":
+        settle(*rest)
     elif cmd == "report":
         report(*rest)
         return

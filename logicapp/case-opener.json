@@ -10,7 +10,6 @@
     "sevAWindowSec": { "type": "Int" },
     "sevBWindowSec": { "type": "Int" },
     "correlateSec": { "type": "Int", "defaultValue": 90 },
-    "signalWindowMin": { "type": "Int", "defaultValue": 15 },
     "sreThreadsUrl": { "type": "String", "defaultValue": "" }
   },
   "triggers": {
@@ -23,10 +22,15 @@
       "inputs": "@coalesce(parameters('signals')?[last(split(coalesce(outputs('Essentials')?['alertRule'], 'none'), '/'))], json('{}'))",
       "runAfter": { "Essentials": ["Succeeded"] }
     },
+    "Own_guid": {
+      "type": "Compose",
+      "inputs": "@toLower(last(split(coalesce(outputs('Essentials')?['alertId'], ''), '/')))",
+      "runAfter": { "Signal": ["Succeeded"] }
+    },
     "Init_sev": {
       "type": "InitializeVariable",
       "inputs": { "variables": [{ "name": "sev", "type": "string", "value": "NONE" }] },
-      "runAfter": { "Signal": ["Succeeded"] }
+      "runAfter": { "Own_guid": ["Succeeded"] }
     },
     "Init_verdict": {
       "type": "InitializeVariable",
@@ -35,7 +39,7 @@
     },
     "Init_guids": {
       "type": "InitializeVariable",
-      "inputs": { "variables": [{ "name": "guids", "type": "string", "value": "@{toLower(last(split(coalesce(outputs('Essentials')?['alertId'], ''), '/')))}" }] },
+      "inputs": { "variables": [{ "name": "guids", "type": "string", "value": "@{outputs('Own_guid')}" }] },
       "runAfter": { "Init_verdict": ["Succeeded"] }
     },
     "Is_case_signal": {
@@ -53,7 +57,7 @@
               "inputs": {
                 "method": "GET",
                 "uri": "@parameters('alertsScope')",
-                "queries": { "api-version": "2019-03-01", "targetResourceGroup": "@parameters('groupName')", "monitorCondition": "Fired", "timeRange": "1h", "pageCount": "250" },
+                "queries": { "api-version": "2019-03-01", "targetResourceGroup": "@parameters('groupName')", "monitorCondition": "Fired", "timeRange": "7d", "pageCount": "250" },
                 "retryPolicy": { "type": "fixed", "count": 2, "interval": "PT5S" },
                 "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
               },
@@ -61,9 +65,10 @@
             },
             "Same_region": {
               "type": "Query",
+              "description": "Everything still firing in the region counts, however long ago it started.",
               "inputs": {
                 "from": "@if(equals(actions('List_alerts')?['status'], 'Succeeded'), body('List_alerts')?['value'], json('[]'))",
-                "where": "@and(not(equals(item()?['properties']?['essentials']?['alertState'], 'Closed')), equals(coalesce(parameters('signals')?[last(split(item()?['properties']?['essentials']?['alertRule'], '/'))]?['region'], '-'), outputs('Signal')?['region']), greaterOrEquals(ticks(item()?['properties']?['essentials']?['startDateTime']), ticks(addMinutes(utcNow(), mul(-1, parameters('signalWindowMin'))))))"
+                "where": "@and(not(equals(item()?['properties']?['essentials']?['alertState'], 'Closed')), equals(coalesce(parameters('signals')?[last(split(item()?['properties']?['essentials']?['alertRule'], '/'))]?['region'], '-'), outputs('Signal')?['region']))"
               },
               "runAfter": { "List_alerts": ["Succeeded", "Failed", "TimedOut"] }
             },
@@ -88,7 +93,7 @@
             },
             "Set_guids": {
               "type": "SetVariable",
-              "inputs": { "name": "guids", "value": "@{join(union(body('Alert_guids'), createArray(toLower(last(split(outputs('Essentials')?['alertId'], '/'))))), ',')}" },
+              "inputs": { "name": "guids", "value": "@{join(union(body('Alert_guids'), createArray(outputs('Own_guid'))), ',')}" },
               "runAfter": { "Alert_guids": ["Succeeded"] }
             },
             "Set_sev": {
@@ -201,15 +206,15 @@
                 },
                 "Recommendations": {
                   "type": "Select",
-                  "inputs": { "from": "@body('For_this_incident')", "select": "@item()[7]" },
+                  "inputs": { "from": "@body('For_this_incident')", "select": "@concat(toLower(item()[3]), ':', item()[7])" },
                   "runAfter": { "For_this_incident": ["Succeeded"] }
                 },
                 "Set_verdict": {
                   "type": "SetVariable",
-                  "description": "The most severe recommendation for the correlated alerts wins.",
+                  "description": "Any correlated alert can open the case. Only this alert's own investigation can lower or drop it: an earlier no_case for another alert did not see this evidence.",
                   "inputs": {
                     "name": "verdict",
-                    "value": "@{if(contains(coalesce(body('Recommendations'), json('[]')), 'open'), 'open', if(contains(coalesce(body('Recommendations'), json('[]')), 'downgrade'), 'downgrade', if(contains(coalesce(body('Recommendations'), json('[]')), 'no_case'), 'no_case', if(greaterOrEquals(ticks(utcNow()), ticks(outputs('Deadline'))), 'deadline', 'waiting'))))}"
+                    "value": "@{if(contains(join(coalesce(body('Recommendations'), json('[]')), ','), ':open'), 'open', if(contains(coalesce(body('Recommendations'), json('[]')), concat(outputs('Own_guid'), ':downgrade')), 'downgrade', if(contains(coalesce(body('Recommendations'), json('[]')), concat(outputs('Own_guid'), ':no_case')), 'no_case', if(greaterOrEquals(ticks(utcNow()), ticks(outputs('Deadline'))), 'deadline', 'waiting'))))}"
                   },
                   "runAfter": { "Recommendations": ["Succeeded", "Failed", "Skipped"] }
                 },
@@ -234,7 +239,7 @@
               "inputs": {
                 "method": "GET",
                 "uri": "@parameters('alertsScope')",
-                "queries": { "api-version": "2019-03-01", "targetResourceGroup": "@parameters('groupName')", "monitorCondition": "Fired", "timeRange": "1d", "pageCount": "250" },
+                "queries": { "api-version": "2019-03-01", "targetResourceGroup": "@parameters('groupName')", "monitorCondition": "Fired", "timeRange": "7d", "pageCount": "250" },
                 "retryPolicy": { "type": "fixed", "count": 2, "interval": "PT5S" },
                 "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
               },

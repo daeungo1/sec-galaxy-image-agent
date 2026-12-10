@@ -41,12 +41,15 @@ param sreAgentName string = ''
 param probeEnabled bool = true
 param probeIntervalMinutes int = 5
 
-@description('Break one probe on purpose by pointing it at a deployment that does not exist.')
+@description('Break one probe on purpose by pointing it at a host that does not exist.')
 @allowed(['', 'us', 'eu'])
 param brokenProbe string = ''
 
 @description('Create disabled drill rules.')
 param includeDrills bool = false
+
+@description('Lab only: existing workflows that receive the same alerts as the options, for comparison.')
+param extraOpenerNames array = []
 
 param thresholds object = {
   serverErrors: 2
@@ -144,11 +147,13 @@ module alerts 'modules/alerts.bicep' = {
     webtestIds: [for (r, i) in regions: endpoints[i].outputs.webtestId]
     openerNames: [for (o, i) in options: openers[i].outputs.openerName]
     ticketNames: [for (o, i) in options: openers[i].outputs.ticketName]
+    extraOpenerNames: extraOpenerNames
     appInsightsId: appi.id
     workspaceId: law.id
     deploymentName: deploymentName
     notifyEmail: notifyEmail
     includeDrills: includeDrills
+    probeEnabled: probeEnabled
     thresholds: thresholds
     tags: tags
   }

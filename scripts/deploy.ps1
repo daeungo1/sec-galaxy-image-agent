@@ -16,7 +16,9 @@ param(
   [ValidateSet('', 'us', 'eu')][string]$BrokenProbe = '',
   [int]$SevBWindowSec = 900,
   [int]$Option3WindowSec = 900,
+  [int]$DedupeMinutes = 60,
   [switch]$IncludeDrills,
+  [switch]$IncludeBaseline,
   [switch]$DisableProbe,
   [switch]$SkipAgent,
   [switch]$WhatIf
@@ -46,6 +48,8 @@ $parameters = @{
   probeEnabled      = @{ value = -not $DisableProbe }
   sevAWindowSec     = @{ value = @{ '1' = 600; '2' = 300; '3' = $Option3WindowSec } }
   sevBWindowSec     = @{ value = $SevBWindowSec }
+  dedupeMinutes     = @{ value = $DedupeMinutes }
+  extraOpenerNames  = @{ value = @($IncludeBaseline ? 'la-img-html-baseline' : @()) }
   dryRun            = @{ value = $true }
 }
 $file = New-TemporaryFile

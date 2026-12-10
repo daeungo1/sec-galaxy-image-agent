@@ -63,8 +63,8 @@ resource probe 'Microsoft.Logic/workflows@2019-05-01' = {
     state: probeEnabled ? 'Enabled' : 'Disabled'
     definition: loadJsonContent('../../logicapp/probe.json')
     parameters: {
-      endpoint: { value: 'https://${accountName}.openai.azure.com/' }
-      model: { value: probeBroken ? 'drill-missing-deployment' : deploymentName }
+      endpoint: { value: probeBroken ? 'https://drill.invalid/' : 'https://${accountName}.openai.azure.com/' }
+      model: { value: deploymentName }
       intervalMinutes: { value: probeIntervalMinutes }
     }
   }
