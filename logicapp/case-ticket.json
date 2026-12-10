@@ -1,0 +1,184 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "arm": { "type": "String" },
+    "selfId": { "type": "String" },
+    "supportScope": { "type": "String" },
+    "service": { "type": "String" },
+    "dryRun": { "type": "Bool", "defaultValue": true },
+    "dedupeMinutes": { "type": "Int", "defaultValue": 60 },
+    "support": { "type": "SecureObject", "defaultValue": {} }
+  },
+  "triggers": {
+    "manual": {
+      "type": "Request",
+      "kind": "Http",
+      "correlation": { "clientTrackingId": "@{concat('case:', triggerBody()?['sev'], ':', parameters('service'), '-', formatDateTime(triggerBody()?['firedAt'], 'yyyyMMddHHmmss'))}" },
+      "inputs": {
+        "schema": {
+          "type": "object",
+          "required": ["sev", "region", "reason", "firedAt", "alertId"],
+          "properties": {
+            "sev": { "type": "string", "enum": ["A", "B"] },
+            "region": { "type": "string" },
+            "reason": { "type": "string" },
+            "firedAt": { "type": "string" },
+            "alertId": { "type": "string" },
+            "resourceId": { "type": "string" },
+            "summary": { "type": "string" }
+          }
+        }
+      },
+      "runtimeConfiguration": { "concurrency": { "runs": 1, "maximumWaitingRuns": 50 } }
+    }
+  },
+  "actions": {
+    "Ledger": {
+      "type": "Http",
+      "description": "Run history is the ledger: a Succeeded run opened or escalated a case, a Cancelled run was a duplicate.",
+      "inputs": {
+        "method": "GET",
+        "uri": "@{parameters('arm')}@{substring(parameters('selfId'), 1)}/runs",
+        "queries": {
+          "api-version": "2019-05-01",
+          "$top": "100",
+          "$filter": "@{concat('status eq ''Succeeded'' and startTime ge ', addMinutes(utcNow(), mul(-1, parameters('dedupeMinutes'))))}"
+        },
+        "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
+      },
+      "runAfter": {}
+    },
+    "Prior_cases": {
+      "type": "Select",
+      "inputs": {
+        "from": "@if(equals(actions('Ledger')?['status'], 'Succeeded'), body('Ledger')?['value'], json('[]'))",
+        "select": "@item()?['properties']?['correlation']?['clientTrackingId']"
+      },
+      "runAfter": { "Ledger": ["Succeeded", "Failed", "TimedOut"] }
+    },
+    "Outcome": {
+      "type": "Compose",
+      "description": "A failed ledger read opens the case: a duplicate is cheaper than a missed outage.",
+      "inputs": "@if(empty(body('Prior_cases')), 'opened', if(and(equals(triggerBody()?['sev'], 'A'), not(contains(string(body('Prior_cases')), 'case:A:'))), 'escalated', 'duplicate'))",
+      "runAfter": { "Prior_cases": ["Succeeded"] }
+    },
+    "Case_name": {
+      "type": "Compose",
+      "description": "The oldest run in the window holds the name of the open case.",
+      "inputs": "@if(equals(outputs('Outcome'), 'opened'), concat(parameters('service'), '-', formatDateTime(triggerBody()?['firedAt'], 'yyyyMMddHHmmss')), last(split(last(body('Prior_cases')), ':')))",
+      "runAfter": { "Outcome": ["Succeeded"] }
+    },
+    "Is_duplicate": {
+      "type": "If",
+      "expression": "@equals(outputs('Outcome'), 'duplicate')",
+      "actions": {
+        "Respond_duplicate": {
+          "type": "Response",
+          "kind": "Http",
+          "inputs": { "statusCode": 200, "body": { "outcome": "duplicate", "caseName": "@outputs('Case_name')", "ticketCreated": false } },
+          "operationOptions": "Asynchronous",
+          "runAfter": {}
+        },
+        "Stop_duplicate": {
+          "type": "Terminate",
+          "inputs": { "runStatus": "Cancelled" },
+          "runAfter": { "Respond_duplicate": ["Succeeded"] }
+        }
+      },
+      "else": { "actions": {} },
+      "runAfter": { "Case_name": ["Succeeded"] }
+    },
+    "Write_case": {
+      "type": "If",
+      "expression": "@equals(parameters('dryRun'), true)",
+      "actions": {
+        "Record_dry_run": {
+          "type": "Compose",
+          "inputs": {
+            "dryRun": true,
+            "outcome": "@outputs('Outcome')",
+            "caseName": "@outputs('Case_name')",
+            "sev": "@triggerBody()?['sev']",
+            "region": "@triggerBody()?['region']",
+            "reason": "@triggerBody()?['reason']",
+            "alertId": "@triggerBody()?['alertId']",
+            "firedAt": "@triggerBody()?['firedAt']",
+            "recordedAt": "@utcNow()",
+            "summary": "@triggerBody()?['summary']"
+          },
+          "runAfter": {}
+        }
+      },
+      "else": {
+        "actions": {
+          "Create_or_escalate": {
+            "type": "If",
+            "expression": "@equals(outputs('Outcome'), 'opened')",
+            "actions": {
+              "Create_support_ticket": {
+                "type": "Http",
+                "inputs": {
+                  "method": "PUT",
+                  "uri": "@{parameters('arm')}@{substring(parameters('supportScope'), 1)}/providers/Microsoft.Support/supportTickets/@{outputs('Case_name')}",
+                  "queries": { "api-version": "2024-04-01" },
+                  "body": {
+                    "properties": {
+                      "serviceId": "@parameters('support')?['serviceId']",
+                      "problemClassificationId": "@parameters('support')?['problemClassificationId']",
+                      "severity": "@if(equals(triggerBody()?['sev'], 'A'), 'critical', 'moderate')",
+                      "require24X7Response": "@equals(triggerBody()?['sev'], 'A')",
+                      "advancedDiagnosticConsent": "Yes",
+                      "title": "@{concat('[Sev ', triggerBody()?['sev'], '] Foundry image model degradation: ', triggerBody()?['region'])}",
+                      "description": "@{coalesce(triggerBody()?['summary'], triggerBody()?['reason'])}",
+                      "problemStartTime": "@triggerBody()?['firedAt']",
+                      "contactDetails": "@parameters('support')?['contact']",
+                      "technicalTicketDetails": { "resourceId": "@triggerBody()?['resourceId']" }
+                    }
+                  },
+                  "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
+                },
+                "runtimeConfiguration": { "secureData": { "properties": ["inputs", "outputs"] } },
+                "runAfter": {}
+              }
+            },
+            "else": {
+              "actions": {
+                "Raise_severity": {
+                  "type": "Http",
+                  "description": "Azure rejects this once an engineer owns the ticket; the failed run then pages on-call.",
+                  "inputs": {
+                    "method": "PATCH",
+                    "uri": "@{parameters('arm')}@{substring(parameters('supportScope'), 1)}/providers/Microsoft.Support/supportTickets/@{outputs('Case_name')}",
+                    "queries": { "api-version": "2024-04-01" },
+                    "body": { "severity": "critical" },
+                    "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
+                  },
+                  "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } },
+                  "runAfter": {}
+                }
+              }
+            },
+            "runAfter": {}
+          }
+        }
+      },
+      "runAfter": { "Is_duplicate": ["Succeeded"] }
+    },
+    "Respond": {
+      "type": "Response",
+      "kind": "Http",
+      "inputs": {
+        "statusCode": 200,
+        "body": {
+          "outcome": "@outputs('Outcome')",
+          "caseName": "@outputs('Case_name')",
+          "ticketCreated": "@and(not(parameters('dryRun')), equals(outputs('Outcome'), 'opened'))"
+        }
+      },
+      "operationOptions": "Asynchronous",
+      "runAfter": { "Write_case": ["Succeeded"] }
+    }
+  },
+  "outputs": {}
+}

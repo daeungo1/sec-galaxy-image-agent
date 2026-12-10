@@ -1,0 +1,214 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "subscriptionId": { "type": "String" },
+    "service": { "type": "String", "defaultValue": "galaxy-image" },
+    "signals": { "type": "Object" },
+    "agentWindowSec": { "type": "Int", "defaultValue": 150 },
+    "sevBDelaySec": { "type": "Int", "defaultValue": 900 },
+    "windowMin": { "type": "Int", "defaultValue": 10 },
+    "startDelaySec": { "type": "Int", "defaultValue": 0 },
+    "teamsWebhook": { "type": "String" },
+    "createTicketWorkflowId": { "type": "String" }
+  },
+  "triggers": {
+    "manual": {
+      "type": "Request",
+      "kind": "Http",
+      "inputs": { "schema": { "type": "object" } },
+      "runtimeConfiguration": { "concurrency": { "runs": 1, "maximumWaitingRuns": 100 } }
+    }
+  },
+  "actions": {
+    "Rule": {
+      "type": "Compose",
+      "inputs": "@triggerBody()?['data']?['essentials']?['alertRule']",
+      "runAfter": {}
+    },
+    "Signal": {
+      "type": "Compose",
+      "inputs": "@parameters('signals')?[outputs('Rule')]",
+      "runAfter": { "Rule": [ "Succeeded" ] }
+    },
+    "Ticket_hour": {
+      "type": "Compose",
+      "inputs": "@formatDateTime(utcNow(), 'yyyyMMdd-HH')",
+      "runAfter": { "Signal": [ "Succeeded" ] }
+    },
+    "Is_relevant": {
+      "type": "If",
+      "expression": {
+        "and": [
+          { "equals": [ "@triggerBody()?['data']?['essentials']?['monitorCondition']", "Fired" ] },
+          { "equals": [ "@empty(coalesce(outputs('Signal'), json('{}')))", false ] },
+          { "not": { "equals": [ "@outputs('Signal')?['kind']", "quota" ] } }
+        ]
+      },
+      "actions": {},
+      "else": {
+        "actions": {
+          "Skip_irrelevant": { "type": "Terminate", "inputs": { "runStatus": "Succeeded" } }
+        }
+      },
+      "runAfter": { "Ticket_hour": [ "Succeeded" ] }
+    },
+    "Standby_delay": {
+      "type": "If",
+      "expression": { "and": [ { "greater": [ "@parameters('startDelaySec')", 0 ] } ] },
+      "actions": {
+        "Wait_standby": {
+          "type": "Wait",
+          "inputs": { "interval": { "count": "@parameters('startDelaySec')", "unit": "Second" } }
+        }
+      },
+      "else": { "actions": {} },
+      "runAfter": { "Is_relevant": [ "Succeeded" ] }
+    },
+    "List_alerts": {
+      "type": "Http",
+      "inputs": {
+        "method": "GET",
+        "uri": "https://management.azure.com/subscriptions/@{parameters('subscriptionId')}/providers/Microsoft.AlertsManagement/alerts?api-version=2019-05-05-preview&monitorCondition=Fired&timeRange=1h&pageCount=250",
+        "authentication": { "type": "ManagedServiceIdentity", "audience": "https://management.azure.com/" }
+      },
+      "runAfter": { "Standby_delay": [ "Succeeded" ] }
+    },
+    "Region_alerts": {
+      "type": "Query",
+      "inputs": {
+        "from": "@coalesce(body('List_alerts')?['value'], createArray())",
+        "where": "@and(not(equals(item()?['properties']?['essentials']?['alertState'], 'Closed')), equals(parameters('signals')?[last(split(item()?['properties']?['essentials']?['alertRule'], '/'))]?['region'], outputs('Signal')?['region']), not(equals(parameters('signals')?[last(split(item()?['properties']?['essentials']?['alertRule'], '/'))]?['kind'], 'quota')), greater(ticks(item()?['properties']?['essentials']?['startDateTime']), ticks(addMinutes(utcNow(), mul(-1, parameters('windowMin'))))))"
+      },
+      "runAfter": { "List_alerts": [ "Succeeded" ] }
+    },
+    "Kinds": {
+      "type": "Select",
+      "inputs": {
+        "from": "@body('Region_alerts')",
+        "select": "@parameters('signals')?[last(split(item()?['properties']?['essentials']?['alertRule'], '/'))]?['kind']"
+      },
+      "runAfter": { "Region_alerts": [ "Succeeded" ] }
+    },
+    "Distinct_kinds": {
+      "type": "Compose",
+      "inputs": "@union(body('Kinds'), createArray(outputs('Signal')?['kind']))",
+      "runAfter": { "Kinds": [ "Succeeded" ] }
+    },
+    "SevA_kinds": {
+      "type": "Compose",
+      "inputs": "@intersection(outputs('Distinct_kinds'), createArray('availability', 'foundry_5xx', 'foundry_availability', 'request_drop'))",
+      "runAfter": { "Distinct_kinds": [ "Succeeded" ] }
+    },
+    "Decision": {
+      "type": "Compose",
+      "inputs": "@if(and(equals(length(outputs('Distinct_kinds')), 1), equals(first(outputs('Distinct_kinds')), 'availability')), 'NONE', if(greaterOrEquals(length(outputs('SevA_kinds')), 2), 'A', 'B'))",
+      "runAfter": { "SevA_kinds": [ "Succeeded" ] }
+    },
+    "Ticket_name": {
+      "type": "Compose",
+      "inputs": "@concat(parameters('service'), '-', outputs('Decision'), '-', outputs('Ticket_hour'))",
+      "runAfter": { "Decision": [ "Succeeded" ] }
+    },
+    "Stop_if_none": {
+      "type": "If",
+      "expression": { "and": [ { "equals": [ "@outputs('Decision')", "NONE" ] } ] },
+      "actions": {
+        "Skip_none": { "type": "Terminate", "inputs": { "runStatus": "Succeeded" } }
+      },
+      "else": { "actions": {} },
+      "runAfter": { "Ticket_name": [ "Succeeded" ] }
+    },
+    "Check_name": {
+      "type": "Http",
+      "inputs": {
+        "method": "POST",
+        "uri": "https://management.azure.com/subscriptions/@{parameters('subscriptionId')}/providers/Microsoft.Support/checkNameAvailability?api-version=2024-04-01",
+        "body": { "name": "@{outputs('Ticket_name')}", "type": "Microsoft.Support/supportTickets" },
+        "authentication": { "type": "ManagedServiceIdentity", "audience": "https://management.azure.com/" }
+      },
+      "runAfter": { "Stop_if_none": [ "Succeeded" ] }
+    },
+    "Stop_if_open": {
+      "type": "If",
+      "expression": { "and": [ { "equals": [ "@body('Check_name')?['nameAvailable']", false ] } ] },
+      "actions": {
+        "Skip_duplicate": { "type": "Terminate", "inputs": { "runStatus": "Succeeded" } }
+      },
+      "else": { "actions": {} },
+      "runAfter": { "Check_name": [ "Succeeded" ] }
+    },
+    "Broadcast": {
+      "type": "Http",
+      "inputs": {
+        "method": "POST",
+        "uri": "@parameters('teamsWebhook')",
+        "body": { "text": "Sev @{outputs('Decision')} 의심 · @{outputs('Signal')?['region']} · 신호 @{join(outputs('Distinct_kinds'), ', ')} · Agent 판단 대기 후 자동 Open" }
+      },
+      "runAfter": { "Stop_if_open": [ "Succeeded" ] }
+    },
+    "Agent_window": {
+      "type": "Wait",
+      "inputs": {
+        "interval": {
+          "count": "@max(1, if(equals(outputs('Decision'), 'A'), parameters('agentWindowSec'), parameters('sevBDelaySec')))",
+          "unit": "Second"
+        }
+      },
+      "runAfter": { "Broadcast": [ "Succeeded", "Failed" ] }
+    },
+    "Recheck_alerts": {
+      "type": "Http",
+      "inputs": {
+        "method": "GET",
+        "uri": "https://management.azure.com/subscriptions/@{parameters('subscriptionId')}/providers/Microsoft.AlertsManagement/alerts?api-version=2019-05-05-preview&monitorCondition=Fired&timeRange=1h&pageCount=250",
+        "authentication": { "type": "ManagedServiceIdentity", "audience": "https://management.azure.com/" }
+      },
+      "runAfter": { "Agent_window": [ "Succeeded" ] }
+    },
+    "Still_open": {
+      "type": "Query",
+      "inputs": {
+        "from": "@coalesce(body('Recheck_alerts')?['value'], createArray())",
+        "where": "@and(not(equals(item()?['properties']?['essentials']?['alertState'], 'Closed')), equals(parameters('signals')?[last(split(item()?['properties']?['essentials']?['alertRule'], '/'))]?['region'], outputs('Signal')?['region']), not(equals(parameters('signals')?[last(split(item()?['properties']?['essentials']?['alertRule'], '/'))]?['kind'], 'quota')))"
+      },
+      "runAfter": { "Recheck_alerts": [ "Succeeded" ] }
+    },
+    "Open_if_needed": {
+      "type": "If",
+      "expression": { "and": [ { "greater": [ "@length(body('Still_open'))", 0 ] } ] },
+      "actions": {
+        "Create_ticket": {
+          "type": "Workflow",
+          "inputs": {
+            "host": {
+              "workflow": { "id": "@parameters('createTicketWorkflowId')" },
+              "triggerName": "manual"
+            },
+            "body": {
+              "name": "@{outputs('Ticket_name')}",
+              "sev": "@{outputs('Decision')}",
+              "region": "@{outputs('Signal')?['region']}",
+              "reason": "deadline",
+              "summary": "Auto-opened after agent window. signals=@{join(outputs('Distinct_kinds'), ', ')}"
+            }
+          }
+        }
+      },
+      "else": {
+        "actions": {
+          "Agent_closed": {
+            "type": "Http",
+            "inputs": {
+              "method": "POST",
+              "uri": "@parameters('teamsWebhook')",
+              "body": { "text": "@{outputs('Ticket_name')}: alert 종료 (Agent 판단 또는 자동 해소) · Case 없음" }
+            }
+          }
+        }
+      },
+      "runAfter": { "Still_open": [ "Succeeded" ] }
+    }
+  },
+  "outputs": {}
+}

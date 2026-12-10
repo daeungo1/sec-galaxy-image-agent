@@ -1,0 +1,306 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "arm": { "type": "String" },
+    "alertsScope": { "type": "String" },
+    "groupName": { "type": "String" },
+    "signals": { "type": "Object" },
+    "option": { "type": "Int", "allowedValues": [1, 2, 3] },
+    "sevAWindowSec": { "type": "Int" },
+    "sevBWindowSec": { "type": "Int" },
+    "correlateSec": { "type": "Int", "defaultValue": 90 },
+    "signalWindowMin": { "type": "Int", "defaultValue": 15 },
+    "sreThreadsUrl": { "type": "String", "defaultValue": "" }
+  },
+  "triggers": {
+    "manual": { "type": "Request", "kind": "Http", "inputs": { "schema": { "type": "object" } } }
+  },
+  "actions": {
+    "Essentials": { "type": "Compose", "inputs": "@triggerBody()?['data']?['essentials']", "runAfter": {} },
+    "Signal": {
+      "type": "Compose",
+      "inputs": "@coalesce(parameters('signals')?[last(split(coalesce(outputs('Essentials')?['alertRule'], 'none'), '/'))], json('{}'))",
+      "runAfter": { "Essentials": ["Succeeded"] }
+    },
+    "Init_sev": {
+      "type": "InitializeVariable",
+      "inputs": { "variables": [{ "name": "sev", "type": "string", "value": "NONE" }] },
+      "runAfter": { "Signal": ["Succeeded"] }
+    },
+    "Init_verdict": {
+      "type": "InitializeVariable",
+      "inputs": { "variables": [{ "name": "verdict", "type": "string", "value": "waiting" }] },
+      "runAfter": { "Init_sev": ["Succeeded"] }
+    },
+    "Init_guids": {
+      "type": "InitializeVariable",
+      "inputs": { "variables": [{ "name": "guids", "type": "string", "value": "@{toLower(last(split(coalesce(outputs('Essentials')?['alertId'], ''), '/')))}" }] },
+      "runAfter": { "Init_verdict": ["Succeeded"] }
+    },
+    "Is_case_signal": {
+      "type": "If",
+      "expression": "@and(equals(outputs('Essentials')?['monitorCondition'], 'Fired'), contains(createArray('probe', 'reach', 'platform', 'latency'), coalesce(outputs('Signal')?['group'], '')))",
+      "actions": {
+        "Correlate_until": { "type": "Compose", "inputs": "@addSeconds(utcNow(), parameters('correlateSec'))", "runAfter": {} },
+        "Correlate": {
+          "type": "Until",
+          "expression": "@or(equals(variables('sev'), 'A'), greaterOrEquals(ticks(utcNow()), ticks(outputs('Correlate_until'))))",
+          "limit": { "count": 40, "timeout": "PT10M" },
+          "actions": {
+            "List_alerts": {
+              "type": "Http",
+              "inputs": {
+                "method": "GET",
+                "uri": "@parameters('alertsScope')",
+                "queries": { "api-version": "2019-03-01", "targetResourceGroup": "@parameters('groupName')", "monitorCondition": "Fired", "timeRange": "1h", "pageCount": "250" },
+                "retryPolicy": { "type": "fixed", "count": 2, "interval": "PT5S" },
+                "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
+              },
+              "runAfter": {}
+            },
+            "Same_region": {
+              "type": "Query",
+              "inputs": {
+                "from": "@if(equals(actions('List_alerts')?['status'], 'Succeeded'), body('List_alerts')?['value'], json('[]'))",
+                "where": "@and(not(equals(item()?['properties']?['essentials']?['alertState'], 'Closed')), equals(coalesce(parameters('signals')?[last(split(item()?['properties']?['essentials']?['alertRule'], '/'))]?['region'], '-'), outputs('Signal')?['region']), greaterOrEquals(ticks(item()?['properties']?['essentials']?['startDateTime']), ticks(addMinutes(utcNow(), mul(-1, parameters('signalWindowMin'))))))"
+              },
+              "runAfter": { "List_alerts": ["Succeeded", "Failed", "TimedOut"] }
+            },
+            "Alert_groups": {
+              "type": "Select",
+              "inputs": {
+                "from": "@body('Same_region')",
+                "select": "@parameters('signals')?[last(split(item()?['properties']?['essentials']?['alertRule'], '/'))]?['group']"
+              },
+              "runAfter": { "Same_region": ["Succeeded"] }
+            },
+            "Alert_guids": {
+              "type": "Select",
+              "inputs": { "from": "@body('Same_region')", "select": "@toLower(last(split(item()?['id'], '/')))" },
+              "runAfter": { "Same_region": ["Succeeded"] }
+            },
+            "Evidence": {
+              "type": "Compose",
+              "description": "The triggering signal counts even when the alerts API has not indexed it yet.",
+              "inputs": "@union(body('Alert_groups'), createArray(outputs('Signal')?['group']))",
+              "runAfter": { "Alert_groups": ["Succeeded"] }
+            },
+            "Set_guids": {
+              "type": "SetVariable",
+              "inputs": { "name": "guids", "value": "@{join(union(body('Alert_guids'), createArray(toLower(last(split(outputs('Essentials')?['alertId'], '/'))))), ',')}" },
+              "runAfter": { "Alert_guids": ["Succeeded"] }
+            },
+            "Set_sev": {
+              "type": "SetVariable",
+              "inputs": {
+                "name": "sev",
+                "value": "@{if(greaterOrEquals(length(intersection(outputs('Evidence'), createArray('probe', 'reach', 'platform'))), 2), 'A', if(or(contains(outputs('Evidence'), 'platform'), contains(outputs('Evidence'), 'latency')), 'B', 'NONE'))}"
+              },
+              "runAfter": { "Evidence": ["Succeeded"], "Set_guids": ["Succeeded"] }
+            },
+            "Not_yet_A": {
+              "type": "If",
+              "expression": "@not(equals(variables('sev'), 'A'))",
+              "actions": { "Index_delay": { "type": "Wait", "inputs": { "interval": { "count": 10, "unit": "Second" } }, "runAfter": {} } },
+              "else": { "actions": {} },
+              "runAfter": { "Set_sev": ["Succeeded"] }
+            }
+          },
+          "runAfter": { "Correlate_until": ["Succeeded"] }
+        },
+        "Classified": {
+          "type": "Compose",
+          "inputs": {
+            "option": "@parameters('option')",
+            "sev": "@variables('sev')",
+            "evidence": "@outputs('Evidence')",
+            "region": "@outputs('Signal')?['region']",
+            "firedAt": "@outputs('Essentials')?['firedDateTime']",
+            "classifiedAt": "@utcNow()"
+          },
+          "runAfter": { "Correlate": ["Succeeded"] }
+        },
+        "Needs_handling": {
+          "type": "If",
+          "description": "Option 3 also waits for the agent on signals the rules would ignore.",
+          "expression": "@or(not(equals(variables('sev'), 'NONE')), equals(parameters('option'), 3))",
+          "actions": {
+            "Fast_path": { "type": "Compose", "inputs": "@and(equals(parameters('option'), 1), equals(variables('sev'), 'A'))", "runAfter": {} },
+            "Open_first": {
+              "type": "If",
+              "expression": "@equals(outputs('Fast_path'), true)",
+              "actions": {
+                "Open_fast_case": {
+                  "type": "Workflow",
+                  "inputs": {
+                    "host": { "workflow": { "id": "__TICKET_WORKFLOW_ID__" }, "triggerName": "manual" },
+                    "body": {
+                      "sev": "A",
+                      "region": "@outputs('Signal')?['region']",
+                      "reason": "fast_path",
+                      "firedAt": "@outputs('Essentials')?['firedDateTime']",
+                      "alertId": "@outputs('Essentials')?['alertId']",
+                      "resourceId": "@outputs('Signal')?['resourceId']",
+                      "summary": "@{concat('Signals: ', join(outputs('Evidence'), ', '))}"
+                    }
+                  },
+                  "runAfter": {}
+                }
+              },
+              "else": { "actions": {} },
+              "runAfter": { "Fast_path": ["Succeeded"] }
+            },
+            "Deadline": {
+              "type": "Compose",
+              "description": "Measured from the alert firing, not from this run, so queueing cannot extend it.",
+              "inputs": "@addSeconds(outputs('Essentials')?['firedDateTime'], if(equals(variables('sev'), 'B'), parameters('sevBWindowSec'), parameters('sevAWindowSec')))",
+              "runAfter": { "Open_first": ["Succeeded"] }
+            },
+            "Wait_for_agent": {
+              "type": "Until",
+              "expression": "@not(equals(variables('verdict'), 'waiting'))",
+              "limit": { "count": 400, "timeout": "PT1H" },
+              "actions": {
+                "Threads": {
+                  "type": "Http",
+                  "inputs": {
+                    "method": "GET",
+                    "uri": "@if(empty(parameters('sreThreadsUrl')), 'https://agent.invalid/', parameters('sreThreadsUrl'))",
+                    "retryPolicy": { "type": "none" },
+                    "authentication": { "type": "ManagedServiceIdentity", "audience": "https://azuresre.dev" }
+                  },
+                  "limit": { "timeout": "PT15S" },
+                  "operationOptions": "DisableAsyncPattern",
+                  "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } },
+                  "runAfter": {}
+                },
+                "Finished": {
+                  "type": "Query",
+                  "inputs": {
+                    "from": "@if(equals(actions('Threads')?['status'], 'Succeeded'), coalesce(body('Threads')?['value'], json('[]')), json('[]'))",
+                    "where": "@and(equals(item()?['source'], 'Incident'), equals(item()?['lastMessage']?['author']?['role'], 'SREAgent'), equals(item()?['lastMessage']?['isComplete'], true), equals(length(split(coalesce(item()?['lastMessage']?['text'], ''), 'GALAXY_VERDICT_V1:')), 2))"
+                  },
+                  "runtimeConfiguration": { "secureData": { "properties": ["inputs"] } },
+                  "runAfter": { "Threads": ["Succeeded", "Failed", "TimedOut"] }
+                },
+                "Tails": {
+                  "type": "Select",
+                  "inputs": { "from": "@body('Finished')", "select": "@split(last(split(item()?['lastMessage']?['text'], 'GALAXY_VERDICT_V1:')), '\"')" },
+                  "runAfter": { "Finished": ["Succeeded"] }
+                },
+                "Well_formed": {
+                  "type": "Query",
+                  "inputs": { "from": "@body('Tails')", "where": "@equals(length(item()), 9)" },
+                  "runAfter": { "Tails": ["Succeeded"] }
+                },
+                "For_this_incident": {
+                  "type": "Query",
+                  "inputs": { "from": "@body('Well_formed')", "where": "@and(equals(item()[1], 'alertGuid'), equals(length(item()[3]), 36), contains(variables('guids'), toLower(item()[3])))" },
+                  "runAfter": { "Well_formed": ["Succeeded"] }
+                },
+                "Recommendations": {
+                  "type": "Select",
+                  "inputs": { "from": "@body('For_this_incident')", "select": "@item()[7]" },
+                  "runAfter": { "For_this_incident": ["Succeeded"] }
+                },
+                "Set_verdict": {
+                  "type": "SetVariable",
+                  "description": "The most severe recommendation for the correlated alerts wins.",
+                  "inputs": {
+                    "name": "verdict",
+                    "value": "@{if(contains(coalesce(body('Recommendations'), json('[]')), 'open'), 'open', if(contains(coalesce(body('Recommendations'), json('[]')), 'downgrade'), 'downgrade', if(contains(coalesce(body('Recommendations'), json('[]')), 'no_case'), 'no_case', if(greaterOrEquals(ticks(utcNow()), ticks(outputs('Deadline'))), 'deadline', 'waiting'))))}"
+                  },
+                  "runAfter": { "Recommendations": ["Succeeded", "Failed", "Skipped"] }
+                },
+                "Still_waiting": {
+                  "type": "If",
+                  "expression": "@equals(variables('verdict'), 'waiting')",
+                  "actions": {
+                    "Poll_delay": {
+                      "type": "Wait",
+                      "inputs": { "until": { "timestamp": "@if(less(ticks(addSeconds(utcNow(), 10)), ticks(outputs('Deadline'))), addSeconds(utcNow(), 10), outputs('Deadline'))" } },
+                      "runAfter": {}
+                    }
+                  },
+                  "else": { "actions": {} },
+                  "runAfter": { "Set_verdict": ["Succeeded"] }
+                }
+              },
+              "runAfter": { "Deadline": ["Succeeded"] }
+            },
+            "Recheck_alerts": {
+              "type": "Http",
+              "inputs": {
+                "method": "GET",
+                "uri": "@parameters('alertsScope')",
+                "queries": { "api-version": "2019-03-01", "targetResourceGroup": "@parameters('groupName')", "monitorCondition": "Fired", "timeRange": "1d", "pageCount": "250" },
+                "retryPolicy": { "type": "fixed", "count": 2, "interval": "PT5S" },
+                "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
+              },
+              "runAfter": { "Wait_for_agent": ["Succeeded", "Failed", "TimedOut"] }
+            },
+            "Still_firing": {
+              "type": "Query",
+              "inputs": {
+                "from": "@if(equals(actions('Recheck_alerts')?['status'], 'Succeeded'), body('Recheck_alerts')?['value'], json('[]'))",
+                "where": "@and(not(equals(item()?['properties']?['essentials']?['alertState'], 'Closed')), contains(variables('guids'), toLower(last(split(item()?['id'], '/')))))"
+              },
+              "runAfter": { "Recheck_alerts": ["Succeeded", "Failed", "TimedOut"] }
+            },
+            "Final": {
+              "type": "Compose",
+              "description": "Deadline uses the rule result unless every correlated alert already resolved. A failed recheck keeps the rule result.",
+              "inputs": "@if(outputs('Fast_path'), 'ALREADY_OPEN', if(equals(variables('verdict'), 'no_case'), 'NONE', if(equals(variables('verdict'), 'downgrade'), 'B', if(equals(variables('verdict'), 'open'), if(equals(parameters('option'), 3), 'A', variables('sev')), if(and(equals(actions('Recheck_alerts')?['status'], 'Succeeded'), empty(body('Still_firing'))), 'NONE', variables('sev'))))))",
+              "runAfter": { "Still_firing": ["Succeeded"] }
+            },
+            "Open_after_wait": {
+              "type": "If",
+              "expression": "@contains(createArray('A', 'B'), outputs('Final'))",
+              "actions": {
+                "Open_case": {
+                  "type": "Workflow",
+                  "inputs": {
+                    "host": { "workflow": { "id": "__TICKET_WORKFLOW_ID__" }, "triggerName": "manual" },
+                    "body": {
+                      "sev": "@outputs('Final')",
+                      "region": "@outputs('Signal')?['region']",
+                      "reason": "@{if(equals(variables('verdict'), 'deadline'), 'deadline', concat('agent_', variables('verdict')))}",
+                      "firedAt": "@outputs('Essentials')?['firedDateTime']",
+                      "alertId": "@outputs('Essentials')?['alertId']",
+                      "resourceId": "@outputs('Signal')?['resourceId']",
+                      "summary": "@{concat('Signals: ', join(outputs('Evidence'), ', '), '. Agent: ', variables('verdict'))}"
+                    }
+                  },
+                  "runAfter": {}
+                }
+              },
+              "else": { "actions": {} },
+              "runAfter": { "Final": ["Succeeded"] }
+            },
+            "Result": {
+              "type": "Compose",
+              "inputs": {
+                "option": "@parameters('option')",
+                "ruleSev": "@variables('sev')",
+                "evidence": "@outputs('Evidence')",
+                "verdict": "@variables('verdict')",
+                "final": "@outputs('Final')",
+                "caseOutcome": "@coalesce(body('Open_fast_case')?['outcome'], body('Open_case')?['outcome'], 'none')",
+                "followUp": "@if(outputs('Fast_path'), if(equals(variables('verdict'), 'no_case'), 'review_closure', if(equals(variables('verdict'), 'downgrade'), 'review_downgrade', if(equals(variables('verdict'), 'open'), 'retain_case', 'no_timely_advice'))), 'n/a')",
+                "firedAt": "@outputs('Essentials')?['firedDateTime']",
+                "finishedAt": "@utcNow()"
+              },
+              "runAfter": { "Open_after_wait": ["Succeeded"] }
+            }
+          },
+          "else": { "actions": {} },
+          "runAfter": { "Classified": ["Succeeded"] }
+        }
+      },
+      "else": { "actions": {} },
+      "runAfter": { "Init_guids": ["Succeeded"] }
+    }
+  },
+  "outputs": {}
+}

@@ -1,0 +1,73 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "endpoint": { "type": "String" },
+    "model": { "type": "String" },
+    "intervalMinutes": { "type": "Int", "defaultValue": 5 }
+  },
+  "triggers": {
+    "every": { "type": "Recurrence", "recurrence": { "frequency": "Minute", "interval": "@parameters('intervalMinutes')" } }
+  },
+  "actions": {
+    "Generate": {
+      "type": "Http",
+      "description": "Real image request with managed identity. Smallest practical output.",
+      "inputs": {
+        "method": "POST",
+        "uri": "@{parameters('endpoint')}openai/v1/images/generations",
+        "headers": { "Content-Type": "application/json" },
+        "body": { "model": "@parameters('model')", "prompt": "a plain gray square", "size": "1024x1024", "quality": "low", "n": 1 },
+        "retryPolicy": { "type": "none" },
+        "authentication": { "type": "ManagedServiceIdentity", "audience": "https://cognitiveservices.azure.com" }
+      },
+      "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } },
+      "runAfter": {}
+    },
+    "First_failed": {
+      "type": "If",
+      "expression": "@not(contains(createArray(200, 429), coalesce(outputs('Generate')?['statusCode'], 0)))",
+      "actions": {
+        "Pause": { "type": "Wait", "inputs": { "interval": { "count": 15, "unit": "Second" } }, "runAfter": {} },
+        "Generate_again": {
+          "type": "Http",
+          "inputs": {
+            "method": "POST",
+            "uri": "@{parameters('endpoint')}openai/v1/images/generations",
+            "headers": { "Content-Type": "application/json" },
+            "body": { "model": "@parameters('model')", "prompt": "a plain gray square", "size": "1024x1024", "quality": "low", "n": 1 },
+            "retryPolicy": { "type": "none" },
+            "authentication": { "type": "ManagedServiceIdentity", "audience": "https://cognitiveservices.azure.com" }
+          },
+          "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } },
+          "runAfter": { "Pause": ["Succeeded"] }
+        },
+        "Second_failed": {
+          "type": "If",
+          "expression": "@not(contains(createArray(200, 429), coalesce(outputs('Generate_again')?['statusCode'], 0)))",
+          "actions": {
+            "Probe_failed": {
+              "type": "Terminate",
+              "inputs": {
+                "runStatus": "Failed",
+                "runError": { "code": "@{concat('HTTP_', coalesce(outputs('Generate_again')?['statusCode'], 0))}", "message": "Two consecutive image requests failed." }
+              },
+              "runAfter": {}
+            }
+          },
+          "else": { "actions": {} },
+          "runAfter": { "Generate_again": ["Succeeded", "Failed", "TimedOut"] }
+        }
+      },
+      "else": { "actions": {} },
+      "runAfter": { "Generate": ["Succeeded", "Failed", "TimedOut"] }
+    },
+    "Probe_ok": {
+      "type": "Terminate",
+      "description": "Reached only when a request succeeded or was throttled. 429 is a quota signal, not an outage.",
+      "inputs": { "runStatus": "Succeeded" },
+      "runAfter": { "First_failed": ["Succeeded", "Failed"] }
+    }
+  },
+  "outputs": {}
+}
