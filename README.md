@@ -92,6 +92,9 @@
 
 훈련 명령은 `python tests/drill.py`를 실행하면 나옵니다.
 
+> [!WARNING]
+> 울리는 중인 경보 규칙을 끄면 그 경보가 해소되지 않고 남아 다음 판정의 증거로 집계됩니다. 규칙을 끈 뒤에는 남은 경보를 **Closed**로 바꾸십시오. `drill.py rule <이름> off`는 이 작업까지 합니다.
+
 | 경로 | 내용 |
 |---|---|
 | [infra/](infra/) | Foundry, 프로브, 경보, Case Opener Bicep |

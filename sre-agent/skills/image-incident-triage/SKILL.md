@@ -20,7 +20,7 @@ Rule names are `img-<signal>-<region>`, where region is `us` or `eu`.
 
 ## 2. Check in parallel
 
-- Every alert still firing in the same region, however long ago it started. This lookup is mandatory, run it exactly: `az rest --method get --url "https://management.azure.com/subscriptions/<subscription id>/providers/Microsoft.AlertsManagement/alerts?api-version=2019-03-01&targetResourceGroup=<resource group>&monitorCondition=Fired&timeRange=7d" --query "value[].{rule:properties.essentials.alertRule,start:properties.essentials.startDateTime}"`. If it fails, answer `insufficient_evidence`, never `downgrade` or `no_case`.
+- Every alert still firing in the same region, however long ago it started. This lookup is mandatory, run it exactly: `az rest --method get --url "https://management.azure.com/subscriptions/<subscription id>/providers/Microsoft.AlertsManagement/alerts?api-version=2019-03-01&targetResourceGroup=<resource group>&monitorCondition=Fired&timeRange=7d" --query "value[?properties.essentials.alertState!='Closed'].{rule:properties.essentials.alertRule,start:properties.essentials.startDateTime}"`. If it fails, answer `insufficient_evidence`, never `downgrade` or `no_case`.
 - `az monitor metrics list --resource <foundry account id> --metric ModelRequests --filter "StatusCode eq '*'" --interval PT1M --offset 15m`
 - Metric `ModelAvailabilityRate` on the same account.
 - For `probe` alerts, the failure code of the latest failed run: `az rest --method get --url "https://management.azure.com<workflow id>/runs?api-version=2019-05-01&$top=3"`. `HTTP_0` means no response at all. Configuration errors (400, 401, 403, 404) end as Cancelled runs and never raise this alert.

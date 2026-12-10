@@ -52,6 +52,13 @@ EU 프로브가 역할 할당 뒤 약 1시간 동안 간헐적으로 `401 Permis
 5 ms 만에 끝나는 404와 429가 p95를 낮춰 실제 지연을 가릴 수 있었습니다. 수정: HTTP 200만 집계합니다.
 </details>
 
+<details><summary>5. 끈 규칙의 경보가 계속 증거로 남음 (T8 정리 중)</summary>
+
+울리는 중에 규칙을 끄면 경보가 `Fired`로 남습니다. 지금 울리는 경보를 모두 세는 규칙에서는 다음 프로브 실패를 잘못된 Sev A로 만듭니다.
+
+수정: 훈련 도구가 규칙을 끌 때 남은 경보를 `Closed`로 바꾸고, Agent의 조회도 Opener처럼 `Closed`를 제외합니다. 이 변경은 조회 명령만 확인했고 시나리오를 다시 돌리지는 않았습니다.
+</details>
+
 ## HTML 원안 Case Opener와 비교
 
 같은 경보를 HTML의 `case-opener.json`([배포용으로 옮긴 사본](../tests/html-baseline/))에도 보냈습니다. Agent 판단을 받는 `case-decision`은 포함하지 않았으므로 **판정과 대기 동작만** 비교한 것입니다.

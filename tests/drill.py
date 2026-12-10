@@ -157,6 +157,13 @@ def set_dedupe(minutes):
 
 def set_rule(name, state):
     must(call("PATCH", f"{scope()}/Microsoft.Insights/metricAlerts/{name}?api-version=2018-03-01", {"properties": {"enabled": state == "on"}}))
+    if state == "off":
+        # A disabled rule never resolves its alert, and Case Opener counts every alert that is firing and not closed.
+        sub = scope().split("/resourceGroups/")[0]
+        for a in alerts("2000"):
+            if a["rule"] == name and a["condition"] == "Fired":
+                must(call("POST", f"{sub}/providers/Microsoft.AlertsManagement/alerts/{a['guid']}/changestate?api-version=2019-03-01&newState=Closed"))
+                print("closed", a["guid"][:8])
 
 
 def alerts(since):
@@ -166,7 +173,7 @@ def alerts(since):
     for a in listing(url):
         e = a["properties"]["essentials"]
         if e["startDateTime"][:16] >= since[:16]:
-            rows.append({"fired": e["startDateTime"][:19] + "Z", "rule": e["alertRule"].split("/")[-1], "condition": e["monitorCondition"], "guid": a["id"].split("/")[-1]})
+            rows.append({"fired": e["startDateTime"][:19] + "Z", "rule": e["alertRule"].split("/")[-1], "condition": e["monitorCondition"], "state": e["alertState"], "guid": a["id"].split("/")[-1]})
     return sorted(rows, key=lambda r: r["fired"])
 
 
@@ -268,7 +275,7 @@ def health():
         url = f"{ARM}{account(region)['id']}/providers/Microsoft.Insights/metrics?api-version=2018-01-01&metricnames=ModelRequests&interval=PT30M&timespan={since}/{now()}&$filter=" + urllib.request.quote("StatusCode eq '*'")
         for s in must(call("GET", url))["value"][0]["timeseries"]:
             print("metric", region, s["metadatavalues"][0]["value"], sum(d.get("total", 0) for d in s["data"]))
-    print("fired now:", [a["rule"] for a in alerts(since) if a["condition"] == "Fired"])
+    print("fired now:", [a["rule"] for a in alerts("2000") if a["condition"] == "Fired" and a["state"] != "Closed"])
 
 
 def main(argv):
