@@ -44,6 +44,24 @@
 | Sev B | 플랫폼 오류 하나, 또는 지연 | Support 케이스 (moderate) |
 | 케이스 없음 | 프로브만, 가용성 테스트만, 429 | 담당자 알림만 |
 
+### 랩 구성 리소스
+
+**리소스 그룹 `rg-sec-galaxy-image` (East US 2, Foundry EU는 Sweden Central)에 배포한 리소스입니다.** 종류별로 대표 이름 1개만 적었습니다.
+
+| # | 구성요소 | 리소스 종류 | 대표 이름 | 개수 | 캡처 화면 예시 |
+|---|---|---|---|---|---|
+| - | Foundry 모델 | Foundry (AI Services) 계정, 모델 배포 | `aif-galaxy-us-…` / 배포 `galaxy-image`, ..etc | 계정 2 | 배포 목록 (gpt-image-2.5-flare) |
+| 1 | 실제 이미지 프로브 | Logic App (Consumption) | `la-img-probe-us`, ..etc | 2 | 실행 기록 |
+| 2 | 가용성 테스트 | Application Insights, Standard test | `appi-galaxy-image` / `img-reach-us`, ..etc | 1 / 2 | 가용성 결과 |
+| 3 | 메트릭 경보 | Azure Monitor 메트릭 경보 규칙 | `img-5xx-us`, ..etc | 23 (훈련·자체 감시 포함) | 경보 규칙 목록, 발생 경보 목록 |
+| 4 | 로그 | Log Analytics Workspace, 로그 경보 규칙 | `law-galaxy-image` / `img-latency-us`, ..etc | 1 / 2 | 로그 쿼리 결과, 경보 조건 (1분 평가) |
+| 5 | 경보 통합 | Action Group | `ag-img-opener`, ..etc | 2 (Case Opener용, 담당자 메일용) | 알림 · 작업 목록 |
+| 7 | Case Opener | Logic App (Consumption) | `la-img-opener-opt2`, ..etc | 3 (1~3안) | 실행 기록 (Sev 판정, Agent 대기) |
+| 8 | 확인 · RCA | Azure SRE Agent, 대응 계획 | `sre-galaxy-image` / `img-case-signals` | 1 | 조사 스레드와 판정 회신 |
+| 9 | Ticket | Logic App (Consumption) | `la-img-ticket-opt2`, ..etc | 3 (1~3안) | 실행 기록 (Support API 호출) |
+| 10 | Support 케이스 | Azure Support 요청 | `[TEST] [Sev B] Foundry image model degradation: us` | 1 (시험 후 닫음) | 지원 요청 목록 |
+| - | 비교용 | Logic App (Consumption) | `la-img-html-baseline` | 1 | 처음 설계(HTML) 비교용 |
+
 ## 2. 1~3안 시나리오
 
 **감지와 경보는 같고, Case를 열기 전에 SRE Agent 판정을 기다리는지, 얼마나 기다리는지만 다릅니다.**
