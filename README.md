@@ -73,6 +73,19 @@
 
 프로브 신호가 있어야 Sev A가 되는 장애는 프로브가 5분마다 돌기 때문에 Alert가 최대 약 7분까지 늦어질 수 있습니다. 표본이 적으므로 운영 전에 p95로 다시 정하십시오.
 
+**\*참고: Alert 약 3분의 구성** (장애 시작 → Action Group 실행)
+
+| 단계 | 대략 시간 | 내용 |
+|---|---|---|
+| 메트릭 수집 | 1분 이내 | Foundry 요청 결과가 1분 단위 메트릭으로 Azure Monitor에 도착 ([문서](https://learn.microsoft.com/azure/azure-monitor/logs/data-ingestion-time#azure-metrics-resource-logs-activity-logs)) |
+| Threshold 도달 | 0~1분 | 최근 5분 합계가 임계값(예: 5xx 2건, 429 5건 초과)을 넘을 때까지 오류 누적 |
+| 평가 주기 | 0~1분 | 메트릭 경보 1분마다 평가 |
+| Action Group 실행 | 수십 초 | 경보 Fired 기록 후 Case Opener 호출, SRE Agent 전달, 담당자 알림 |
+
+- 합계는 실측(2분 37초~3분 37초, Flare 429는 3분 12초)이며, 단계별 시간은 문서와 설정 기준 추정입니다.
+- Prod TPS가 높아도 수집과 평가 주기는 줄지 않아 하한은 약 2분입니다. 임계값을 비율(%)로 바꾸면 Threshold 도달 시간만 줄일 수 있습니다.
+- 지연 경보는 15분 범위를 5분마다 평가해 실측 3분 53초~4분 49초로 더 깁니다.
+
 ## 4. 실제 Flare 시험 결과
 
 **실제 Flare 모델로 429와 지연을 일으켰고, Sev B는 실제 Microsoft Support 케이스로 접수됐습니다.** 시험 기간에는 2안만 `dryRun=false`로 두고, 1안과 3안은 기록만 남겼습니다.
