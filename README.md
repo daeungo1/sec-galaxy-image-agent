@@ -1,131 +1,152 @@
-# Galaxy Image 장애 대응
+# Galaxy Image 서비스 장애 대응 Agent Architecture
 
-고객 GCP 앱이 호출하는 Microsoft Foundry 이미지 모델의 장애를 Azure 신호만으로 감지하고, Microsoft Support 케이스를 자동으로 여는 구성입니다. 기준일 2026-12-11.
+**목적**: Image 모델을 안정적으로 운영하도록 장애를 모니터링하고 긴급 대응하는 Agent 구성을 실제로 시험해, 가장 알맞은 아키텍처를 설계합니다.
+
+**대상**: 고객 GCP의 Galaxy Image 앱이 호출하는 Microsoft Foundry `gpt-image-2.5-flare`. 앱은 텔레메트리를 보내지 않으므로 Azure 쪽 신호만 씁니다. 기준일 2026-12-11.
 
 > [!IMPORTANT]
-> - 설계의 큰 틀(Azure Monitor → Case Opener → SRE Agent → Support)은 맞습니다. **판정 규칙, 대기 방식, 중복 방지는 고쳐야 했습니다.**
-> - 1~3안은 **케이스를 열기 전에 SRE Agent 판정을 얼마나 기다리는지**만 다릅니다. 장애부터 케이스까지 1안 약 3분 반, 2안과 3안은 Agent가 답하면 약 5분 반입니다.
-> - Agent가 답하지 않으면 2안은 약 8분 반, 3안은 약 18분 반에 케이스가 열립니다. 오탐 케이스는 1안에서만 생깁니다.
-> - **UK 리전에는 Flare가 없습니다.** Sweden Central로 바꿨고, 리전을 늘려도 쿼터는 늘지 않았습니다.
-> - __FLARE_TLDR__
+> **TL;DR**
+> - **아키텍처**: 감시 신호 4종(실제 이미지 프로브, 가용성 테스트, 플랫폼 메트릭, 진단 로그) → Azure Monitor 경보 → **Case Opener**(Logic App)와 **SRE Agent**에 동시 전달 → **Ticket**(Logic App) → Azure Support API. 별도 DB나 서버는 없습니다.
+> - **판정 기준**: 같은 리전에서 프로브, 가용성 테스트, 플랫폼 오류 중 2종 이상이면 Sev A, 플랫폼 오류나 지연 하나면 Sev B입니다. 429는 케이스가 아니라 쿼터 문제로 알립니다.
+> - **1~3안 차이는 Case를 열기 전 Agent를 기다리는 시간뿐입니다.** 장애부터 Alert까지 약 3분은 같고, Case Open은 1안 약 3분 20초, 2안과 3안은 Agent가 정상이면 약 5분 20초입니다.
+> - **Agent 조사가 늦어질 때 갈립니다.** 2안은 Time limit 5분에 자동 Open(약 8분 20초)되고, 3안은 Time limit이 없어 판정 전까지 Case가 열리지 않습니다. 실제 지연 시험에서도 Agent가 승인 대기로 멈춘 적이 있습니다.
+> - **의사결정 포인트**: ① 오탐 Case를 감수하고 가장 빨리 열 것인가(1안) ② Case 품질과 시간 상한을 함께 가져갈 것인가(2안) ③ Agent 판단을 우선하고 지연은 사람이 감시할 것인가(3안).
+> - **실제 Flare로 검증**: 실제 429는 3분 12초에 경보가 울렸고 Case는 열리지 않았습니다. 실제 지연은 Sev B로 판정되어 **Microsoft Support 케이스가 실제로 접수**됐고(Support API 5초), Skill 보완 후 SRE Agent는 경보 144초 만에 판정을 회신했습니다.
 
-## 아키텍처 설계안
+## 1. 아키텍처 설계안
 
-**감지와 알림은 세 안이 같고, 케이스를 열기 전에 Agent를 얼마나 기다리는지만 다릅니다.**
+**모든 신호를 Azure Monitor 경보로 모은 뒤, Case Opener와 SRE Agent에 동시에 보냅니다.** 그림은 1안 기준이며, 2안과 3안은 ⑦ Case Opener의 대기 시간만 다릅니다.
 
 ![아키텍처 설계안](docs/architecture.svg)
 
-| 판정 | 조건 (같은 리전에서 지금 울리는 경보) |
-|---|---|
-| Sev A | probe, reach, platform 중 2종 이상 |
-| Sev B | platform 하나만, 또는 latency |
-| 케이스 없음 | probe만, reach만, 429 |
+| # | 구성요소 | 기능 | 제품 |
+|---|---|---|---|
+| 1 | 실제 이미지 프로브 | 반대 리전에서 5분마다 관리 ID로 이미지를 만들고, 2회 연속 실패하면 실패로 기록 | Logic App (Consumption) |
+| 2 | 가용성 테스트 | 5개 지점에서 키 없이 요청. 401이 오면 게이트웨이는 정상 | Application Insights Standard test |
+| 3 | 메트릭 | Foundry 5xx, 가용률, 429와 ①② 결과. 수집 지연 보통 1분 이내 | Azure Monitor Metrics |
+| 4 | 로그 | Foundry 진단 로그로 지연(p95)과 원인 분석. 수집 지연 보통 1분 46초 | Log Analytics Workspace |
+| 5 | 경보 통합 | 메트릭 경보 1분, 로그 경보 1~5분(설계안 1분)마다 평가해 전달 | Azure Monitor 경보 규칙, Action Group |
+| 6 | 담당자 알림 | 메일, SMS, 음성, Teams, Slack(웹훅). Case 관련 알림 시점은 1~3안에 따라 다름 | Action Group, Logic Apps |
+| 7 | Case Opener | Sev를 판정하고 Case를 열 시점을 결정. 1안은 Sev A면 바로 ⑨로 | Logic App (Consumption) |
+| 8 | 확인 · RCA | 경보를 직접 받아 읽기 전용으로 조사하고 판정을 회신 | Azure SRE Agent |
+| 9 | Ticket | 60분 안의 같은 장애는 1건으로, US와 EU 동시 장애도 1건으로, Sev B를 A로 격상 | Logic App (Consumption) |
+| 10 | Support 케이스 | Sev A는 critical, Sev B는 moderate로 접수 | Azure Support API |
 
-- **probe**: 반대 리전의 Logic App이 5분마다 관리 ID로 실제 이미지를 요청합니다.
-- **reach**: 5개 지점에서 키 없이 요청합니다. 401이 오면 게이트웨이가 살아 있는 것입니다.
-- **platform**: Foundry의 5xx와 `ModelAvailabilityRate`입니다. 원천이 같아 1종으로 셉니다.
+| 판정 | 조건 (같은 리전에서 지금 울리는 경보) | 처리 |
+|---|---|---|
+| Sev A | 프로브, 가용성 테스트, 플랫폼 오류 중 2종 이상 | Support 케이스 (critical) |
+| Sev B | 플랫폼 오류 하나, 또는 지연 | Support 케이스 (moderate) |
+| 케이스 없음 | 프로브만, 가용성 테스트만, 429 | 담당자 알림만 |
 
-## 1~3안 처리 흐름
+## 2. 1~3안 시나리오
 
-**경보와 규칙 판정까지는 같고, 케이스를 열기 전에 Agent를 기다리는지, 얼마나 기다리는지에서 갈라집니다.**
+**감지와 경보는 같고, Case를 열기 전에 SRE Agent 판정을 기다리는지, 얼마나 기다리는지만 다릅니다.**
 
 ![1~3안 처리 흐름](docs/options-flow.svg)
 
-| 판단 기준 | 1안 즉시 Open | 2안 Agent 시간제한 | 3안 Agent 주도 |
+| 의사결정 포인트 | 1안 즉시 Open | 2안 Agent Time limit | 3안 Agent 주도 |
 |---|---|---|---|
-| Sev A 케이스까지 최대 대기 | 없음 | 300초 | 900초 |
-| 오탐일 때 | 케이스가 열리고 담당자가 닫음 | Agent가 걸러 케이스 없음 | Agent가 걸러 케이스 없음 |
-| Agent가 멈췄을 때 | 영향 없음 | 300초 늦게 열림 | 900초 늦게 열림 |
-| probe만 실패할 때 | 규칙으로 종료 | 규칙으로 종료 | Agent가 판단 |
+| Case Open 전 Agent 대기 | 없음 | 최대 5분 | 판정까지 (제한 없음) |
+| 오탐일 때 | Case가 열리고 사람이 닫음 | Agent가 걸러 Case 없음 | Agent가 걸러 Case 없음 |
+| Agent 조사 지연 시 | 영향 없음 | 5분에 자동 Open | Case 미오픈 |
 | Agent가 Sev를 올릴 수 있나 | 아니오 | 아니오 | 예 (B를 A로) |
-| 사람의 일 | 케이스마다 Agent 권고를 보고 정리 | 마감으로 열린 케이스만 확인 | 마감으로 열린 케이스만 확인 |
-| 이런 조건이면 | 케이스까지 5분도 기다릴 수 없고 오탐 케이스를 감수할 수 있음 | 케이스 시간 상한과 케이스 품질이 모두 필요함 | 기존 Agent의 판단을 규칙보다 우선하고 싶음 |
+| 사람이 할 일 | Case마다 Agent 권고를 보고 정리 | Time limit로 열린 Case만 확인 | Agent가 멈췄는지 따로 감시 |
+| 이런 조건에 맞음 | 가장 짧은 SLA, 오탐 Case 감수 가능 | 시간 상한과 Case 품질이 모두 필요 | 기존 Agent.md, Skill.md의 판단을 우선 |
 
-세 안 모두 같은 코드이고 `-Options`와 마감 값만 다릅니다. 마감은 경보 시각부터 재므로 Logic App이 늦게 시작해도 늘어나지 않습니다.
+세 안은 같은 코드이고 배포 옵션 `-Options`와 Time limit 값만 다릅니다. Time limit은 경보 시각부터 재므로 처리가 밀려도 늘어나지 않습니다. 3안은 원래 Time limit이 없지만, 이 저장소는 방치되지 않도록 안전장치(기본 900초)를 둘 수 있게 했습니다.
 
-## 실제 장애 시 소요 시간
+## 3. 실제 장애 시 소요 시간 (Prod 추산)
 
-**장애부터 경보까지 약 3분은 세 안이 같고, 그 뒤 Agent를 기다리는 시간이 차이를 만듭니다.**
+**Alert까지 약 3분은 세 안이 같고, 그 뒤 Agent를 기다리는 시간이 Case Open 시점을 가릅니다.**
 
-![실제 장애 시 소요 시간 예시](docs/options-timeline.svg)
+![실제 장애 시 소요 시간](docs/options-timeline.svg)
 
-| 구간 | 실측 | 예시에 쓴 값 |
-|---|---|---|
-| 장애 → 경보 | __DETECT__ | 3분 |
-| 경보 → Agent 조사 시작 | 25~85초 | Agent 판정에 포함 |
-| 경보 → Agent 판정 | __VERDICT__ | 2분 |
-| Agent 판정 → 케이스 기록 | 10초 간격 조회 + Ticket 약 5초 | 15초 |
-| 케이스 기록 → Support 케이스 번호 | __SUPPORT__ | __SUPPORT_EX__ |
-| Agent 무응답 시 마감 | 2안 308초, 3안 603초 (랩 마감 600초) | 300초, 900초 |
+| 구간 | 랩 실측 | 추산에 쓴 값 | Prod에서 달라지는 점 |
+|---|---|---|---|
+| 장애 → Alert | 2분 37초~3분 37초 (5회), Flare 429는 3분 12초 | 3분 | 수집과 평가 주기가 정하므로 TPS가 커도 크게 줄지 않음. 임계값은 건수 대신 비율(%)로 |
+| Alert → SRE Agent 결과 | 74~173초 (8회, Flare 지연 144초) | 2분 | 조회 방식이 같아 비슷함 |
+| Agent 결과 → Case 기록 | 조회 10초 간격 + Ticket 약 5초 | 15초 | 같음 |
+| Case 기록 → Support 접수 | 5초 (실제 케이스 1건) | 5초 | 같음 |
+| Agent 조사 지연 | 2안 308초에 Open, 3안은 안전장치에서 Open | 2안 5분, 3안 미오픈 | 같음 |
 
-probe 신호는 5분마다 시험하므로, probe가 증거에 필요한 장애는 감지가 최대 약 7분까지 늦어질 수 있습니다. 구간별 표본은 아직 적으므로 운영 전에 p95로 다시 정하십시오. 시나리오별 결과와 한계는 [검증 기록](docs/validation.md)에 있습니다.
+프로브 신호가 있어야 Sev A가 되는 장애는 프로브가 5분마다 돌기 때문에 Alert가 최대 약 7분까지 늦어질 수 있습니다. 표본이 적으므로 운영 전에 p95로 다시 정하십시오.
 
-## HTML 설계에서 고친 것
+## 4. 실제 Flare 시험 결과
 
-**실제로 배포하거나 공식 문서를 확인하면서 10가지를 바꿨습니다.**
+**실제 Flare 모델로 429와 지연을 일으켰고, Sev B는 실제 Microsoft Support 케이스로 접수됐습니다.** 시험 기간에는 2안만 `dryRun=false`로 두고, 1안과 3안은 기록만 남겼습니다.
 
-| HTML 설계 | 문제 | 설계안 | 근거 |
+| 시험 | 방법 | Alert | SRE Agent | Case |
+|---|---|---|---|---|
+| 실제 429 | 이미지 요청 12개를 한 번에 보내 11개가 429 | 3분 12초 | 호출하지 않음 (설계대로) | 없음 (설계대로) |
+| 실제 지연, 1차 | 지연 경보 임계값을 60초에서 3초로 낮춤. 실제 생성 시간은 7~9초 | 임계값 변경 후 4분 49초 | 승인이 필요한 로그 조회에서 멈춤 | Sev B Time limit(15분)에 **실제 케이스 접수** |
+| 실제 지연, 2차 | 같은 방법, Agent Skill 수정 후 | 임계값 변경 후 3분 53초 | **144초에 판정 회신** (Sev B 유지) | 152초에 처리 완료. 같은 장애로 보고 중복 차단 (설계대로) |
+
+**Case Open 정상 작동 확인**: 2안 Ticket 워크플로가 Azure Support API로 연 케이스의 접수 메일입니다. 제목의 `[TEST]`와 본문의 안내 문구로 시험 케이스임을 밝혔습니다.
+
+![Case Open 정상 작동 확인](docs/images/case-open.png)
+
+> [!NOTE]
+> 1차 지연 시험에서 Agent는 `az monitor log-analytics query`를 실행하려다 Review 모드의 승인 대기로 멈췄습니다. Skill을 고쳐 승인이 필요 없는 메트릭 조회만 쓰게 했습니다. Agent가 멈출 수 있다는 점이 2안의 Time limit이 필요한 이유이기도 합니다.
+
+DRY_RUN으로 진행한 시나리오별 결과(오탐, Agent 조사 지연, Sev B→A 격상, 자체 감시 등)는 [검증 기록](docs/validation.md)에 있습니다.
+
+## 5. 처음 설계(HTML)에서 보완한 점
+
+**배포와 시험, 공식 문서 확인으로 10가지를 바꿨습니다.**
+
+| 처음 설계 | 문제 | 설계안 | 근거 |
 |---|---|---|---|
 | US, UK endpoint | Flare가 UK 리전에 없음 | US + Sweden Central | [리전별 제공 모델](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure-region-availability) |
-| 리전 이중화로 여유 확보 | Global Standard 쿼터가 구독 단위로 합산되어 429에는 도움이 안 됨 | 429는 케이스 대신 쿼터 증설로 처리 | [쿼터 문서](https://learn.microsoft.com/azure/foundry/openai/quotas-limits), 랩에서 모든 리전이 4/4로 표시 |
-| Standard test에 api-key | 키 인증을 끈 계정에서 사용 불가 | 프로브는 관리 ID, 도달성은 익명 401 확인 | 배포 확인 |
-| 5xx와 가용률을 2종으로 계산 | 같은 원천이라 5xx만으로 Sev A가 됨 | platform 1종으로 묶음 | 규칙 분석 |
-| 테스트만 실패하면 케이스 없음 | 게이트웨이가 멈추면 5xx도 기록되지 않아 큰 장애를 놓침 | probe + reach면 Sev A | 규칙 분석, 장애 주입은 못 함 |
-| 최근 10분에 시작한 경보만 결합 | 먼저 울린 경보가 빠져 A가 B로 낮아짐 | 지금 울리는 경보를 모두 결합 | T4 실측 |
-| Opener 동시 실행 1개 | Sev B 대기가 Sev A를 막음 | Opener는 병렬, Ticket만 1개씩 | T5에서 414초 대기 |
-| 시간 단위 ticket 이름으로 중복 방지 | 정시를 넘기면 2건, A와 B가 따로 열림, DRY_RUN에서 검증 불가 | 실행 이력을 장부로 쓰고 60분 중복 차단, B→A 격상 | T5 실측 |
-| 고정 시간 Delay | Agent가 일찍 답해도 끝까지 기다림 | 10초마다 판정 조회, 마감은 경보 시각 기준 | T4, T6b 실측 |
-| Agent thread 병합 (기본 3시간) | 경보별 판정을 구분할 수 없음 | 병합 끔, 판정에 경보 GUID 포함 | 설계 분석, T4에서 판정 혼선 확인 |
+| 리전 이중화로 여유 확보 | Global Standard 쿼터가 구독 단위로 합산되어 429에는 도움이 안 됨 | 429는 Case 대신 쿼터 증설로 처리 | [쿼터 문서](https://learn.microsoft.com/azure/foundry/openai/quotas-limits) |
+| 가용성 테스트에 api-key | 키 인증을 끈 계정에서 사용 불가 | 프로브는 관리 ID, 가용성 테스트는 키 없이 401 확인 | 배포 확인 |
+| 5xx와 가용률을 2종으로 계산 | 같은 원천이라 5xx만으로 Sev A가 됨 | 플랫폼 오류 1종으로 묶음 | 규칙 분석 |
+| 가용성 테스트만 실패하면 Case 없음 | 게이트웨이가 멈추면 5xx도 기록되지 않아 큰 장애를 놓침 | 프로브 + 가용성 테스트면 Sev A | 규칙 분석 |
+| 최근 10분에 시작한 경보만 결합 | 먼저 울린 경보가 빠져 A가 B로 낮아짐 | 지금 울리는 경보를 모두 결합 | 시험에서 확인 |
+| Case Opener 동시 실행 1개 | Sev B 대기가 Sev A를 막음 | Case Opener는 병렬, Ticket만 1개씩 | 시험에서 414초 대기 |
+| 시간 단위 ticket 이름으로 중복 방지 | 정시를 넘기면 2건, A와 B가 따로 열림 | 실행 이력으로 60분 중복 차단, B→A 격상 | 시험에서 확인 |
+| 고정 시간 대기 | Agent가 일찍 답해도 끝까지 기다림 | 10초마다 판정 조회, Time limit은 경보 시각 기준 | 시험에서 확인 |
+| Agent 조사 병합 (기본 3시간) | 경보별 판정을 구분할 수 없음 | 병합 끔, 판정에 경보 ID 포함 | 시험에서 확인 |
 
-<details><summary>기존 galaxy-image-agent 저장소와 달라진 점</summary>
-
-| 기존 저장소 | 이 저장소 |
-|---|---|
-| US만 구성 | US와 EU, 서로 반대 리전에서 감시 |
-| 주기적인 프로브 없음 | 5분 주기 프로브와 도달성 테스트 |
-| 합성 이벤트와 429로 1~3안을 대신 시험 | 실제 경보가 세 안에 동시에 전달됨 |
-| 장애 단위 중복 방지 없음 | 60분 중복 차단과 격상 |
-| 3안 마감을 따로 시험하지 않음 | Agent를 끄고 마감 Open 확인 |
-</details>
-
-<details><summary>HTML에 있지만 넣지 않은 것</summary>
+<details><summary>처음 설계에 있지만 이번 시험에 넣지 않은 것</summary>
 
 - **요청 수 급감 신호**: 고객의 실제 트래픽이 있어야 임계값을 정할 수 있습니다.
-- **예비 리전 Opener**: Opener는 East US 2 한 곳에 있습니다. 이 리전 전체가 멈추면 케이스가 자동으로 열리지 않습니다. 운영 전에 결정해야 합니다.
-- **SMS, 음성, Teams 알림**: 담당자 번호와 채널이 필요합니다. 지금은 메일만 있습니다.
+- **예비 리전 Case Opener**: 지금은 East US 2 한 곳에 있어, 이 리전 전체가 멈추면 Case가 자동으로 열리지 않습니다.
+- **SMS, 음성, Teams 알림**: 담당자 번호와 채널이 필요합니다. 시험은 메일만 연결했습니다.
+- **과거 장애 재현으로 Agent 판단 일치율 측정**: 고객의 장애 이력이 필요합니다.
 </details>
 
-## 배포
+## 6. 운영 전에 정할 것
 
-**PowerShell 7, Azure CLI, 대상 구독의 리소스 및 역할 할당 권한이 필요합니다.** 스크립트는 항상 DRY_RUN으로 배포합니다.
+1. **1~3안 선택과 Time limit 값.** 위 의사결정 포인트로 고르고, Agent 결과 시간을 p95로 다시 잽니다.
+2. **임계값을 비율로.** Prod 트래픽 기준으로 5xx, 429, 지연 임계값을 정합니다.
+3. **알림 채널과 시점.** 24시간 연락 수단, 안별 Case 알림 시점, 예비 리전 Case Opener 여부를 정합니다.
+4. **Support 조건.** ProDirect, Premier, Unified 중 하나와, Ticket 워크플로에 구독 범위 Support Request Contributor 역할이 필요합니다.
+5. **고객 Agent 자산 이식.** 고객의 Agent.md, Skill.md를 `sre-agent/`로 옮기고, Review 모드에서 승인이 필요한 명령을 쓰지 않는지 확인합니다.
+
+## 7. 배포와 시험
+
+**PowerShell 7, Azure CLI, 대상 구독의 리소스 및 역할 할당 권한이 필요합니다.** 기본은 모든 안이 DRY_RUN입니다.
 
 ```powershell
 ./scripts/deploy.ps1 -Options 2 -NotifyEmail oncall@example.com
 ```
 
-세 안을 나란히 비교하려면 다음과 같이 배포합니다.
+세 안을 나란히 비교하고, 그중 한 안만 실제 Support 케이스를 열게 하려면 다음과 같이 배포합니다. `support.local.json`에는 serviceId, problemClassificationId, 연락처를 넣습니다.
 
 ```powershell
-./scripts/deploy.ps1 -Options 1,2,3 -IncludeDrills -NotifyEmail oncall@example.com
+./scripts/deploy.ps1 -Options 1,2,3 -IncludeDrills -LiveOption 2 -SupportFile ./support.local.json -TestNote 'TEST ONLY: please close.' -NotifyEmail oncall@example.com
 ```
 
 훈련 명령은 `python tests/drill.py`를 실행하면 나옵니다.
 
 > [!WARNING]
-> 울리는 중인 경보 규칙을 끄면 그 경보가 해소되지 않고 남아 다음 판정의 증거로 집계됩니다. 규칙을 끈 뒤에는 남은 경보를 **Closed**로 바꾸십시오. `drill.py rule <이름> off`는 이 작업까지 합니다.
+> 울리는 중인 경보 규칙을 끄면 그 경보가 해소되지 않고 남아 다음 판정의 증거로 집계됩니다. `drill.py rule <이름> off`는 남은 경보를 Closed로 바꾸는 작업까지 합니다.
 
 | 경로 | 내용 |
 |---|---|
 | [infra/](infra/) | Foundry, 프로브, 경보, Case Opener Bicep |
-| [logicapp/](logicapp/) | Opener, Ticket, 프로브 워크플로 |
+| [logicapp/](logicapp/) | Case Opener, Ticket, 프로브 워크플로 |
 | [sre-agent/](sre-agent/) | 조사 Agent와 Skill. 고객의 Agent.md, Skill.md를 옮길 위치 |
-| [tests/](tests/) | 훈련 도구, HTML 원안 비교용 워크플로 |
+| [tests/](tests/) | 훈련 도구, 처음 설계(HTML) 비교용 워크플로 |
 
-## 운영 전에 정할 것
-
-1. **Flare로 재측정.** 쿼터를 확보해 지연 임계값과 정상 범위를 다시 잽니다.
-2. **Support 조건.** ProDirect, Premier, Unified 중 하나와 구독 범위의 Support Request Contributor 역할이 필요합니다. 실제 케이스는 협의 후 Sev B 이하로 한 번 시험합니다.
-3. **알림과 예비 리전.** 24시간 연락 수단과 Opener 이중화 여부를 정합니다.
-4. **과거 장애 재현.** 고객의 장애 이력으로 Agent 판단 일치율을 잽니다.
-
-비용: SRE Agent는 조사하지 않아도 시간당 4 AAU가 과금되며, 중지가 아니라 **삭제해야** 멈춥니다. 프로브는 리전마다 하루 288장의 이미지를 만들며 `-DisableProbe`로 멈출 수 있습니다.
+**비용**: SRE Agent는 조사하지 않아도 시간당 4 AAU가 과금되며, 중지가 아니라 **삭제해야** 멈춥니다. 프로브는 리전마다 하루 288장의 이미지를 만들며 `-DisableProbe`로 멈출 수 있습니다.

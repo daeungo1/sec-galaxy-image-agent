@@ -24,7 +24,7 @@ Rule names are `img-<signal>-<region>`, where region is `us` or `eu`.
 - `az monitor metrics list --resource <foundry account id> --metric ModelRequests --filter "StatusCode eq '*'" --interval PT1M --offset 15m`
 - Metric `ModelAvailabilityRate` on the same account.
 - For `probe` alerts, the failure code of the latest failed run: `az rest --method get --url "https://management.azure.com<workflow id>/runs?api-version=2019-05-01&$top=3"`. `HTTP_0` means no response at all. Configuration errors (400, 401, 403, 404) end as Cancelled runs and never raise this alert.
-- Foundry logs in Log Analytics only when a latency alert needs them. Do not wait for log ingestion.
+- Latency: read the probe workflow metric `RunSuccessLatency` with `az monitor metrics list`. Never run `az monitor log-analytics query`: in Review mode it waits for human approval and the verdict misses the deadline. Log Analytics is for the human RCA after the case.
 
 ## 3. Decide
 

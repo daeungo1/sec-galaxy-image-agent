@@ -1,117 +1,55 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 820" font-family="'Segoe UI','Malgun Gothic',sans-serif" font-size="14" fill="#1f2d3d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 600" font-family="'Segoe UI','Malgun Gothic',sans-serif" font-size="14" fill="#1f2d3d">
 <title>1~3안 처리 흐름</title>
-<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5b6b7c"/></marker>
-<style>.h{font-weight:600;font-size:15px}.s{font-size:13px;fill:#4a5a6a}.l{fill:none;stroke:#5b6b7c;stroke-width:1.6;marker-end:url(#a)}.v{font-family:Consolas,monospace;font-size:13px;font-weight:600}</style></defs>
-<rect width="1400" height="820" rx="14" fill="#f7f9fb"/>
-<text x="30" y="40"  font-size="21" font-weight="600">1~3안 처리 흐름</text>
-<text x="30" y="63" class="s" >경보부터 규칙 판정까지는 세 안이 같습니다. 갈라지는 곳은 케이스를 열기 전에 SRE Agent 판정을 기다리는지, 얼마나 기다리는지입니다.</text>
-<rect x="30" y="84" width="300" height="74" rx="8" fill="#fff" stroke="#cbd5e0" stroke-width="1"/>
-<text x="46" y="110" class="h" >① 경보 발생</text>
-<text x="46" y="134" class="s" >Action Group이 Case Opener에 전달</text>
-<rect x="380" y="84" width="460" height="74" rx="8" fill="#e8f2fc" stroke="#0078d4" stroke-width="1.5"/>
-<text x="396" y="110" class="h" >② 규칙 판정 (Case Opener)</text>
-<text x="396" y="134" class="s" >같은 리전 경보를 최대 90초 모아 Sev A, Sev B, 없음</text>
-<rect x="890" y="84" width="480" height="74" rx="8" fill="#f1ebfa" stroke="#6b3fa0" stroke-width="1"/>
-<text x="906" y="110" class="h" >③ SRE Agent 조사 (동시에 시작)</text>
-<text x="906" y="134" class="s" >Azure Monitor에서 직접 받아 조사, 판정은 한 줄 JSON</text>
-<path class="l" d="M332 121H378"/>
-<path d="M300 160C560 192 760 192 900 160" fill="none" stroke="#6b3fa0" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#a)"/>
-<path class="l" d="M244 160V194"/>
-<rect x="30" y="196" width="428" height="62" rx="8" fill="#e8f2fc" stroke="#0078d4" stroke-width="2"/>
-<text x="46" y="222" class="h" ><tspan fill="#0078d4" font-size="17">1안</tspan>  즉시 Open</text>
-<text x="46" y="246" class="s" >Sev A는 Agent를 기다리지 않고 바로 엽니다</text>
-<path class="l" d="M700 160V194"/>
-<rect x="486" y="196" width="428" height="62" rx="8" fill="#e6f6f4" stroke="#0e8a7d" stroke-width="2"/>
-<text x="502" y="222" class="h" ><tspan fill="#0e8a7d" font-size="17">2안</tspan>  Agent 시간제한</text>
-<text x="502" y="246" class="s" >Agent 판정을 기다리되 마감이 짧습니다</text>
-<path class="l" d="M1156 160V194"/>
-<rect x="942" y="196" width="428" height="62" rx="8" fill="#f1ebfa" stroke="#6b3fa0" stroke-width="2"/>
-<text x="958" y="222" class="h" ><tspan fill="#6b3fa0" font-size="17">3안</tspan>  Agent 주도</text>
-<text x="958" y="246" class="s" >Agent가 Sev까지 정하고 마감이 깁니다</text>
-<rect x="30" y="280" width="428" height="58" rx="8" fill="#fff" stroke="#cbd5e0" stroke-width="1"/>
-<text x="46" y="304" class="h" >규칙 판정이 Sev A인가?</text>
-<text x="46" y="326" class="s" >Sev B면 2안처럼 Agent를 900초까지 기다립니다</text>
-<path class="l" d="M244 340V362"/>
-<text x="252" y="356" class="s" >예</text>
-<rect x="30" y="364" width="428" height="58" rx="8" fill="#e8f2fc" stroke="#0078d4" stroke-width="2"/>
-<text x="46" y="388" class="h" >즉시 케이스 Open (Sev A)</text>
-<text x="46" y="410" class="s" >경보 후 수 초. Agent 판정은 나중에 붙습니다</text>
-<path class="l" d="M244 424V446"/>
-<text x="46" y="466" class="h" >Agent 판정이 도착하면 후속 권고</text>
-<rect x="30" y="478" width="428" height="34" rx="8" fill="#fff" stroke="#cbd5e0" stroke-width="1"/>
-<rect x="30" y="478" width="150" height="34" rx="8" fill="#0078d4" opacity=".12"/>
-<text x="42" y="500" class="v" >open</text>
-<text x="192" y="500"  font-size="13.5">케이스 유지</text>
-<rect x="30" y="518" width="428" height="34" rx="8" fill="#fff" stroke="#cbd5e0" stroke-width="1"/>
-<rect x="30" y="518" width="150" height="34" rx="8" fill="#0078d4" opacity=".12"/>
-<text x="42" y="540" class="v" >downgrade</text>
-<text x="192" y="540"  font-size="13.5">Sev를 낮출지 검토</text>
-<rect x="30" y="558" width="428" height="34" rx="8" fill="#fff" stroke="#cbd5e0" stroke-width="1"/>
-<rect x="30" y="558" width="150" height="34" rx="8" fill="#0078d4" opacity=".12"/>
-<text x="42" y="580" class="v" >no_case</text>
-<text x="192" y="580"  font-size="13.5">케이스 종료 검토</text>
-<rect x="30" y="598" width="428" height="34" rx="8" fill="#fff" stroke="#cbd5e0" stroke-width="1"/>
-<rect x="30" y="598" width="150" height="34" rx="8" fill="#0078d4" opacity=".12"/>
-<text x="42" y="620" class="v" >무응답</text>
-<text x="192" y="620"  font-size="13.5">담당자가 직접 확인</text>
-<rect x="30" y="648" width="428" height="58" rx="8" fill="#fff" stroke="#cbd5e0" stroke-width="1"/>
-<text x="46" y="672" class="h" >담당자가 권고를 보고 케이스 정리</text>
-<text x="46" y="694" class="s" >오탐도 이미 Microsoft에 접수된 상태</text>
-<path class="l" d="M244 640V646"/>
-<rect x="486" y="280" width="428" height="58" rx="8" fill="#fff" stroke="#cbd5e0" stroke-width="1"/>
-<text x="502" y="304" class="h" >Agent 판정을 기다림</text>
-<text x="502" y="326" class="s" >마감: Sev A 300초, Sev B 900초 (경보 시각부터)</text>
-<path class="l" d="M700 340V362"/>
-<text x="502" y="382" class="h" >판정에 따라</text>
-<rect x="486" y="394" width="428" height="34" rx="8" fill="#fff" stroke="#cbd5e0" stroke-width="1"/>
-<rect x="486" y="394" width="150" height="34" rx="8" fill="#0e8a7d" opacity=".12"/>
-<text x="498" y="416" class="v" >open</text>
-<text x="648" y="416"  font-size="13.5">규칙 판정 Sev로 Open</text>
-<rect x="486" y="434" width="428" height="34" rx="8" fill="#fff" stroke="#cbd5e0" stroke-width="1"/>
-<rect x="486" y="434" width="150" height="34" rx="8" fill="#0e8a7d" opacity=".12"/>
-<text x="498" y="456" class="v" >downgrade</text>
-<text x="648" y="456"  font-size="13.5">Sev B로 Open</text>
-<rect x="486" y="474" width="428" height="34" rx="8" fill="#fff" stroke="#cbd5e0" stroke-width="1"/>
-<rect x="486" y="474" width="150" height="34" rx="8" fill="#0e8a7d" opacity=".12"/>
-<text x="498" y="496" class="v" >no_case</text>
-<text x="648" y="496"  font-size="13.5">케이스 없음</text>
-<rect x="486" y="514" width="428" height="34" rx="8" fill="#fff" stroke="#cbd5e0" stroke-width="1"/>
-<rect x="486" y="514" width="150" height="34" rx="8" fill="#0e8a7d" opacity=".12"/>
-<text x="498" y="536" class="v" >판단 불가, 무응답</text>
-<text x="648" y="536"  font-size="13.5">마감에 규칙 판정 Sev로 Open</text>
-<rect x="486" y="566" width="428" height="58" rx="8" fill="#fff" stroke="#cbd5e0" stroke-width="1"/>
-<text x="502" y="590" class="h" >마감 때 관련 경보가 모두 해소됐으면</text>
-<text x="502" y="612" class="s" >케이스를 열지 않습니다</text>
-<path class="l" d="M700 556V564"/>
-<rect x="942" y="280" width="428" height="58" rx="8" fill="#fff" stroke="#cbd5e0" stroke-width="1"/>
-<text x="958" y="304" class="h" >규칙 판정이 없음이어도 Agent를 기다림</text>
-<text x="958" y="326" class="s" >예: probe만 실패한 경우도 Agent가 판단</text>
-<path class="l" d="M1156 340V362"/>
-<rect x="942" y="364" width="428" height="58" rx="8" fill="#fff" stroke="#cbd5e0" stroke-width="1"/>
-<text x="958" y="388" class="h" >Agent 판정을 기다림</text>
-<text x="958" y="410" class="s" >마감: 900초 (경보 시각부터)</text>
-<path class="l" d="M1156 424V446"/>
-<text x="958" y="466" class="h" >판정에 따라</text>
-<rect x="942" y="478" width="428" height="34" rx="8" fill="#fff" stroke="#cbd5e0" stroke-width="1"/>
-<rect x="942" y="478" width="150" height="34" rx="8" fill="#6b3fa0" opacity=".12"/>
-<text x="954" y="500" class="v" >open</text>
-<text x="1104" y="500"  font-size="13.5">Sev A로 Open (규칙이 B여도)</text>
-<rect x="942" y="518" width="428" height="34" rx="8" fill="#fff" stroke="#cbd5e0" stroke-width="1"/>
-<rect x="942" y="518" width="150" height="34" rx="8" fill="#6b3fa0" opacity=".12"/>
-<text x="954" y="540" class="v" >downgrade</text>
-<text x="1104" y="540"  font-size="13.5">Sev B로 Open</text>
-<rect x="942" y="558" width="428" height="34" rx="8" fill="#fff" stroke="#cbd5e0" stroke-width="1"/>
-<rect x="942" y="558" width="150" height="34" rx="8" fill="#6b3fa0" opacity=".12"/>
-<text x="954" y="580" class="v" >no_case</text>
-<text x="1104" y="580"  font-size="13.5">케이스 없음</text>
-<rect x="942" y="598" width="428" height="34" rx="8" fill="#fff" stroke="#cbd5e0" stroke-width="1"/>
-<rect x="942" y="598" width="150" height="34" rx="8" fill="#6b3fa0" opacity=".12"/>
-<text x="954" y="620" class="v" >판단 불가, 무응답</text>
-<text x="1104" y="620"  font-size="13.5">마감에 규칙 판정 Sev로 Open</text>
-<rect x="30" y="734" width="1340" height="62" rx="8" fill="#e8f2fc" stroke="#0078d4" stroke-width="1.5"/>
-<text x="46" y="760" class="h" >④ Ticket 워크플로 → Microsoft Support 케이스 (세 안 공통)</text>
-<text x="46" y="782" class="s" >60분 안의 같은 장애는 1건으로 묶고, Sev B로 연 케이스에 Sev A가 오면 격상합니다. 429만 울리면 케이스를 열지 않습니다.</text>
-<path class="l" d="M244 708V732"/>
-<path class="l" d="M700 626V732"/>
-<path class="l" d="M1156 638V732"/>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5b6b7c"/></marker></defs>
+<rect width="1400" height="600" rx="14" fill="#f7f9fb"/>
+<text x="30" y="40" font-size="21" font-weight="600">1~3안 처리 흐름</text>
+<text x="30" y="64" font-size="13.5" fill="#4a5a6a">감지와 경보는 같습니다. 차이는 Case를 열기 전에 SRE Agent 판정을 기다리는지, 얼마나 기다리는지입니다.</text>
+<rect x="30" y="90" width="1340" height="150" rx="12" fill="#fff" stroke="#cbd5e0"/>
+<rect x="30" y="90" width="8" height="150" rx="4" fill="#0078d4"/>
+<text x="58" y="132" font-size="22" font-weight="700" fill="#0078d4">1안</text><text x="58" y="160" font-size="15" font-weight="600">즉시 Open</text>
+<rect x="200" y="110" width="230" height="66" rx="10" fill="#e8f2fc" stroke="#0078d4"/>
+<text x="315.0" y="138" font-size="15" font-weight="600" text-anchor="middle">Sev A 판정</text><text x="315.0" y="160" font-size="13" fill="#4a5a6a" text-anchor="middle">규칙 2종 이상</text>
+<path d="M434 143H460" stroke="#5b6b7c" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="466" y="110" width="230" height="66" rx="10" fill="#e8f2fc" stroke="#0078d4"/>
+<text x="581.0" y="138" font-size="15" font-weight="600" text-anchor="middle">즉시 Case Open</text><text x="581.0" y="160" font-size="13" fill="#4a5a6a" text-anchor="middle">Agent 대기 없음</text>
+<path d="M700 143H726" stroke="#5b6b7c" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="732" y="110" width="230" height="66" rx="10" fill="#e8f2fc" stroke="#0078d4"/>
+<text x="847.0" y="138" font-size="15" font-weight="600" text-anchor="middle">SRE Agent 사후 분석</text><text x="847.0" y="160" font-size="13" fill="#4a5a6a" text-anchor="middle">판정은 권고로 도착</text>
+<path d="M966 143H992" stroke="#5b6b7c" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="998" y="110" width="230" height="66" rx="10" fill="#e8f2fc" stroke="#0078d4"/>
+<text x="1113.0" y="138" font-size="15" font-weight="600" text-anchor="middle">오탐이면 사후 하향</text><text x="1113.0" y="160" font-size="13" fill="#4a5a6a" text-anchor="middle">담당자가 정리</text>
+<text x="200" y="210" font-size="13.5"><tspan font-weight="600" fill="#0078d4">장점</tspan>  가장 빠름, Agent 장애와 무관</text>
+<text x="590" y="210" font-size="13.5"><tspan font-weight="600" fill="#0078d4">단점</tspan>  오탐도 Case로 접수</text>
+<text x="980" y="210" font-size="13.5"><tspan font-weight="600" fill="#0078d4">적합</tspan>  가장 짧은 SLA</text>
+<rect x="30" y="255" width="1340" height="150" rx="12" fill="#fff" stroke="#cbd5e0"/>
+<rect x="30" y="255" width="8" height="150" rx="4" fill="#0e8a7d"/>
+<text x="58" y="297" font-size="22" font-weight="700" fill="#0e8a7d">2안</text><text x="58" y="325" font-size="15" font-weight="600">Agent Time limit</text>
+<rect x="200" y="275" width="230" height="66" rx="10" fill="#e6f6f4" stroke="#0e8a7d"/>
+<text x="315.0" y="303" font-size="15" font-weight="600" text-anchor="middle">Sev A 판정</text><text x="315.0" y="325" font-size="13" fill="#4a5a6a" text-anchor="middle">규칙 2종 이상</text>
+<path d="M434 308H460" stroke="#5b6b7c" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="466" y="275" width="230" height="66" rx="10" fill="#e6f6f4" stroke="#0e8a7d"/>
+<text x="581.0" y="303" font-size="15" font-weight="600" text-anchor="middle">SRE Agent 확인</text><text x="581.0" y="325" font-size="13" fill="#4a5a6a" text-anchor="middle">Time limit 5분</text>
+<path d="M700 308H726" stroke="#5b6b7c" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="732" y="275" width="230" height="66" rx="10" fill="#e6f6f4" stroke="#0e8a7d"/>
+<text x="847.0" y="303" font-size="15" font-weight="600" text-anchor="middle">판정대로 처리</text><text x="847.0" y="325" font-size="13" fill="#4a5a6a" text-anchor="middle">Open · 하향 · 없음</text>
+<path d="M966 308H992" stroke="#5b6b7c" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="998" y="275" width="230" height="66" rx="10" fill="#e6f6f4" stroke="#0e8a7d"/>
+<text x="1113.0" y="303" font-size="15" font-weight="600" text-anchor="middle">5분 넘으면 자동 Open</text><text x="1113.0" y="325" font-size="13" fill="#4a5a6a" text-anchor="middle">규칙 판정대로</text>
+<text x="200" y="375" font-size="13.5"><tspan font-weight="600" fill="#0e8a7d">장점</tspan>  시간 상한 보장, 분석이 붙은 Case, 오탐 감소</text>
+<text x="590" y="375" font-size="13.5"><tspan font-weight="600" fill="#0e8a7d">단점</tspan>  Time limit 운영과 Agent 판정 시간 실측 필요</text>
+<text x="980" y="375" font-size="13.5"><tspan font-weight="600" fill="#0e8a7d">적합</tspan>  시간 여유와 Case 품질이 모두 필요</text>
+<rect x="30" y="420" width="1340" height="150" rx="12" fill="#fff" stroke="#cbd5e0"/>
+<rect x="30" y="420" width="8" height="150" rx="4" fill="#6b3fa0"/>
+<text x="58" y="462" font-size="22" font-weight="700" fill="#6b3fa0">3안</text><text x="58" y="490" font-size="15" font-weight="600">Agent 주도</text>
+<rect x="200" y="440" width="230" height="66" rx="10" fill="#f1ebfa" stroke="#6b3fa0"/>
+<text x="315.0" y="468" font-size="15" font-weight="600" text-anchor="middle">SRE Agent 조사</text><text x="315.0" y="490" font-size="13" fill="#4a5a6a" text-anchor="middle">Time limit 없음</text>
+<path d="M434 473H460" stroke="#5b6b7c" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="466" y="440" width="230" height="66" rx="10" fill="#f1ebfa" stroke="#6b3fa0"/>
+<text x="581.0" y="468" font-size="15" font-weight="600" text-anchor="middle">Agent가 Sev 판정</text><text x="581.0" y="490" font-size="13" fill="#4a5a6a" text-anchor="middle">B를 A로 올릴 수도 있음</text>
+<path d="M700 473H726" stroke="#5b6b7c" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="732" y="440" width="230" height="66" rx="10" fill="#f1ebfa" stroke="#6b3fa0"/>
+<text x="847.0" y="468" font-size="15" font-weight="600" text-anchor="middle">판정 후 Case Open</text><text x="847.0" y="490" font-size="13" fill="#4a5a6a" text-anchor="middle">판정 전까지는 미오픈</text>
+<text x="200" y="540" font-size="13.5"><tspan font-weight="600" fill="#6b3fa0">장점</tspan>  기존 Agent.md · Skill.md 재사용, 풍부한 분석</text>
+<text x="590" y="540" font-size="13.5"><tspan font-weight="600" fill="#6b3fa0">단점</tspan>  Case 시간 보장 없음 (Agent가 멈추면 미오픈)</text>
+<text x="980" y="540" font-size="13.5"><tspan font-weight="600" fill="#6b3fa0">적합</tspan>  빠른 이식, 분석 우선</text>
 </svg>
