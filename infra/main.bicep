@@ -25,6 +25,13 @@ param sevBWindowSec int = 900
 param dryRun bool = true
 param dedupeMinutes int = 60
 
+@description('The one option whose ticket workflow calls Azure Support. 0 keeps every option in DRY_RUN.')
+@allowed([0, 1, 2, 3])
+param liveOption int = 0
+
+@description('Non-empty marks real tickets as tests: the title gets [TEST] and this text opens the description.')
+param testNote string = ''
+
 @secure()
 @description('serviceId, problemClassificationId and contact. Required only when dryRun is false.')
 param support object = {}
@@ -128,8 +135,9 @@ module openers 'modules/case-opener.bicep' = [for o in options: {
     signals: signals
     sevAWindowSec: sevAWindowSec[string(o)]
     sevBWindowSec: sevBWindowSec
-    dryRun: dryRun
+    dryRun: dryRun && o != liveOption
     dedupeMinutes: dedupeMinutes
+    testNote: testNote
     support: support
     actionGroupRanges: actionGroupRanges
     sreAgentName: sreAgentName
@@ -162,3 +170,4 @@ module alerts 'modules/alerts.bicep' = {
 output accountNames array = [for (r, i) in regions: endpoints[i].outputs.accountName]
 output endpoints array = [for (r, i) in regions: endpoints[i].outputs.endpoint]
 output signals object = signals
+output ticketPrincipals array = [for (o, i) in options: { option: o, principalId: openers[i].outputs.ticketPrincipalId }]

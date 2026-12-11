@@ -175,7 +175,7 @@ resource logLatency 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [for (
     severity: 1
     enabled: true
     scopes: [workspaceId]
-    evaluationFrequency: 'PT5M'
+    evaluationFrequency: 'PT1M'
     windowSize: 'PT15M'
     autoMitigate: true
     skipQueryValidation: true

@@ -8,6 +8,7 @@ param sevAWindowSec int
 param sevBWindowSec int
 param dryRun bool
 param dedupeMinutes int
+param testNote string
 @secure()
 param support object
 param actionGroupRanges array
@@ -41,6 +42,7 @@ resource ticket 'Microsoft.Logic/workflows@2019-05-01' = {
       service: { value: 'galaxy-image' }
       dryRun: { value: dryRun }
       dedupeMinutes: { value: dedupeMinutes }
+      testNote: { value: testNote }
       support: { value: support }
     }
   }

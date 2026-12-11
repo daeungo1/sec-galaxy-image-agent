@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 660" font-family="'Segoe UI','Malgun Gothic',sans-serif" font-size="14" fill="#1f2d3d">
+<title>실제 장애 시 소요 시간 예시</title>
+<rect width="1400" height="660" rx="14" fill="#f7f9fb"/>
+<text x="30" y="40" font-size="21" font-weight="600">실제 장애 시 소요 시간 예시</text>
+<text x="30" y="63" font-size="13.5" fill="#4a5a6a">장애가 난 순간을 0으로 놓고, 구간마다 실측 중앙값을 이어 붙였습니다. 정확한 예측이 아니라 세 안을 같은 조건에서 비교하기 위한 값입니다.</text>
+<rect x="30" y="80" width="16" height="12" rx="2" fill="#a8b3bf"/>
+<text x="52" y="91" font-size="13">장애 → 경보 (감지)</text>
+<rect x="240" y="80" width="16" height="12" rx="2" fill="#8a63c2"/>
+<text x="262" y="91" font-size="13">SRE Agent 조사</text>
+<rect x="450" y="80" width="16" height="12" rx="2" fill="#d9cdea"/>
+<text x="472" y="91" font-size="13">Agent 판정 대기 (무응답)</text>
+<rect x="660" y="80" width="16" height="12" rx="2" fill="#5b6b7c"/>
+<text x="682" y="91" font-size="13">케이스 접수 (안별 색)</text>
+<path d="M330 132V510" stroke="#d5dde5" stroke-dasharray="3 4"/>
+<text x="330" y="124" font-size="13" fill="#5b6b7c" text-anchor="middle">0분</text>
+<path d="M420 132V510" stroke="#d5dde5" stroke-dasharray="3 4"/>
+<text x="420" y="124" font-size="13" fill="#5b6b7c" text-anchor="middle">2분</text>
+<path d="M510 132V510" stroke="#d5dde5" stroke-dasharray="3 4"/>
+<text x="510" y="124" font-size="13" fill="#5b6b7c" text-anchor="middle">4분</text>
+<path d="M600 132V510" stroke="#d5dde5" stroke-dasharray="3 4"/>
+<text x="600" y="124" font-size="13" fill="#5b6b7c" text-anchor="middle">6분</text>
+<path d="M690 132V510" stroke="#d5dde5" stroke-dasharray="3 4"/>
+<text x="690" y="124" font-size="13" fill="#5b6b7c" text-anchor="middle">8분</text>
+<path d="M780 132V510" stroke="#d5dde5" stroke-dasharray="3 4"/>
+<text x="780" y="124" font-size="13" fill="#5b6b7c" text-anchor="middle">10분</text>
+<path d="M870 132V510" stroke="#d5dde5" stroke-dasharray="3 4"/>
+<text x="870" y="124" font-size="13" fill="#5b6b7c" text-anchor="middle">12분</text>
+<path d="M960 132V510" stroke="#d5dde5" stroke-dasharray="3 4"/>
+<text x="960" y="124" font-size="13" fill="#5b6b7c" text-anchor="middle">14분</text>
+<path d="M1050 132V510" stroke="#d5dde5" stroke-dasharray="3 4"/>
+<text x="1050" y="124" font-size="13" fill="#5b6b7c" text-anchor="middle">16분</text>
+<path d="M1140 132V510" stroke="#d5dde5" stroke-dasharray="3 4"/>
+<text x="1140" y="124" font-size="13" fill="#5b6b7c" text-anchor="middle">18분</text>
+<path d="M1230 132V510" stroke="#d5dde5" stroke-dasharray="3 4"/>
+<text x="1230" y="124" font-size="13" fill="#5b6b7c" text-anchor="middle">20분</text>
+<text x="30" y="170" font-size="18" font-weight="600" fill="#0078d4">1안</text>
+<text x="90" y="170" font-size="14">Agent 응답</text>
+<rect x="330" y="154" width="135" height="22" rx="3" fill="#a8b3bf"/>
+<rect x="465" y="154" width="90" height="22" rx="3" fill="#8a63c2"/>
+<rect x="476" y="150" width="15" height="30" rx="3" fill="#0078d4"/>
+<text x="565" y="171" font-size="14" font-weight="600">케이스 3분 35초  (후속 권고는 케이스 뒤에 도착)</text>
+<text x="90" y="230" font-size="14">Agent 무응답</text>
+<rect x="330" y="214" width="135" height="22" rx="3" fill="#a8b3bf"/>
+<rect x="476" y="210" width="15" height="30" rx="3" fill="#0078d4"/>
+<text x="501" y="231" font-size="14" font-weight="600">케이스 3분 35초  (Agent와 무관)</text>
+<text x="30" y="290" font-size="18" font-weight="600" fill="#0e8a7d">2안</text>
+<text x="90" y="290" font-size="14">Agent 응답</text>
+<rect x="330" y="274" width="135" height="22" rx="3" fill="#a8b3bf"/>
+<rect x="465" y="274" width="90" height="22" rx="3" fill="#8a63c2"/>
+<rect x="566" y="270" width="15" height="30" rx="3" fill="#0e8a7d"/>
+<text x="591" y="291" font-size="14" font-weight="600">케이스 5분 35초</text>
+<text x="90" y="350" font-size="14">Agent 무응답</text>
+<rect x="330" y="334" width="135" height="22" rx="3" fill="#a8b3bf"/>
+<rect x="465" y="334" width="225" height="22" rx="3" fill="#d9cdea"/>
+<rect x="701" y="330" width="15" height="30" rx="3" fill="#0e8a7d"/>
+<text x="726" y="351" font-size="14" font-weight="600">케이스 8분 35초  (마감 300초)</text>
+<text x="30" y="410" font-size="18" font-weight="600" fill="#6b3fa0">3안</text>
+<text x="90" y="410" font-size="14">Agent 응답</text>
+<rect x="330" y="394" width="135" height="22" rx="3" fill="#a8b3bf"/>
+<rect x="465" y="394" width="90" height="22" rx="3" fill="#8a63c2"/>
+<rect x="566" y="390" width="15" height="30" rx="3" fill="#6b3fa0"/>
+<text x="591" y="411" font-size="14" font-weight="600">케이스 5분 35초</text>
+<text x="90" y="470" font-size="14">Agent 무응답</text>
+<rect x="330" y="454" width="135" height="22" rx="3" fill="#a8b3bf"/>
+<rect x="465" y="454" width="675" height="22" rx="3" fill="#d9cdea"/>
+<rect x="1151" y="450" width="15" height="30" rx="3" fill="#6b3fa0"/>
+<text x="1154" y="446" font-size="14" font-weight="600" text-anchor="end">케이스 18분 35초  (마감 900초)</text>
+<rect x="30" y="528" width="1340" height="112" rx="8" fill="#fff" stroke="#cbd5e0"/>
+<text x="46" y="554" font-weight="600" font-size="15">구간별 실측값과 예시에 쓴 값</text>
+<text x="46" y="580" font-size="13.5" fill="#33414f"><tspan font-weight="600">장애 → 경보</tspan>  2분 37초~3분 37초, 예시 3분 (메트릭 경보 4회)</text>
+<text x="706" y="580" font-size="13.5" fill="#33414f"><tspan font-weight="600">경보 → Agent 판정</tspan>  74~173초, 예시 2분 (7회)</text>
+<text x="46" y="604" font-size="13.5" fill="#33414f"><tspan font-weight="600">판정 → 케이스 기록</tspan>  조회 간격 10초 + Ticket 약 5초, 예시 15초</text>
+<text x="706" y="604" font-size="13.5" fill="#33414f"><tspan font-weight="600">케이스 기록 → Support 접수</tspan>  예시 20초 (측정 예정)</text>
+<text x="46" y="628" font-size="13.5" fill="#33414f"><tspan font-weight="600">Agent 무응답</tspan>  2안 308초, 3안 603초 (랩 마감 600초) 실측</text>
+<text x="706" y="628" font-size="13.5" fill="#33414f"><tspan font-weight="600">probe 신호</tspan>  5분 주기라 감지가 최대 약 7분까지 늦어질 수 있음</text>
+</svg>

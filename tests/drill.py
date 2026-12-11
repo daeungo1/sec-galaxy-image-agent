@@ -6,6 +6,7 @@
   python tests/drill.py traffic us 3               send image requests one by one with your own identity
   python tests/drill.py burst us 10                send image requests in parallel to provoke real HTTP 429
   python tests/drill.py rule img-drill-platform-us on|off
+  python tests/drill.py threshold img-dur-us 5     change a metric rule threshold (redeploy restores it)
   python tests/drill.py plan on|off                enable or disable the SRE response plan
   python tests/drill.py dedupe 10                  dry-run dedupe window in minutes (60 in production)
   python tests/drill.py clear img-drill-platform-us
@@ -100,6 +101,16 @@ def outputs(name, run, action):
     return must(call("GET", link["uri"], resource=None)) if link else None
 
 
+def support_call(name, run):
+    """Status and duration of the real Support API call, if this run made one."""
+    for action in ("Create_support_ticket", "Raise_severity"):
+        status, body = call("GET", f"{workflow(name)}/runs/{run}/actions/{action}?api-version=2019-05-01")
+        if status == 200 and body["properties"].get("endTime"):
+            p = body["properties"]
+            return {"action": action, "status": p["status"], "code": p.get("code"), "seconds": seconds(p["startTime"], p["endTime"])}
+    return None
+
+
 def trigger_body(run):
     link = run["properties"]["trigger"].get("outputsLink")
     return must(call("GET", link["uri"], resource=None)).get("body", {}) if link else {}
@@ -166,6 +177,13 @@ def set_rule(name, state):
                 print("closed", a["guid"][:8])
 
 
+def set_threshold(name, value):
+    url = f"{scope()}/Microsoft.Insights/metricAlerts/{name}?api-version=2018-03-01"
+    rule = must(call("GET", url))
+    rule["properties"]["criteria"]["allOf"][0]["threshold"] = float(value)
+    must(call("PUT", url, {"location": rule["location"], "tags": rule.get("tags"), "properties": rule["properties"]}))
+
+
 def alerts(since):
     sub = scope().split("/resourceGroups/")[0]
     url = f"{sub}/providers/Microsoft.AlertsManagement/alerts?api-version=2019-03-01&targetResourceGroup={RG}&timeRange=1d&pageCount=250"
@@ -216,7 +234,8 @@ def report(since, path=None):
             b = trigger_body(r)
             out["tickets"].append({"workflow": name, "status": r["properties"]["status"], "started": r["properties"]["startTime"][:19] + "Z",
                                    "firedToCaseSec": seconds(b["firedAt"], r["properties"]["startTime"]), "sev": b["sev"], "region": b["region"], "reason": b["reason"],
-                                   "outcome": outputs(name, r["name"], "Outcome"), "caseName": outputs(name, r["name"], "Case_name")})
+                                   "outcome": outputs(name, r["name"], "Outcome"), "caseName": outputs(name, r["name"], "Case_name"),
+                                   "support": support_call(name, r["name"])})
     if path:
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             json.dump(out, f, ensure_ascii=False, indent=1)
@@ -233,7 +252,7 @@ def report(since, path=None):
         print(" ", o["workflow"][-4:], o["fired"][11:], o["rule"], "|", o["status"], "|", c.get("sev"), c.get("evidence"), "|", s.get("verdict"), s.get("final"), s.get("caseOutcome"), s.get("followUp"))
     print("TICKETS")
     for t in sorted(out["tickets"], key=lambda t: (t["workflow"], t["started"])):
-        print(" ", t["workflow"][-4:], t["started"][11:], f"+{t['firedToCaseSec']}s", t["sev"], t["reason"], t["outcome"], t["status"], t["caseName"])
+        print(" ", t["workflow"][-4:], t["started"][11:], f"+{t['firedToCaseSec']}s", t["sev"], t["reason"], t["outcome"], t["status"], t["caseName"], t.get("support") or "")
     print("HTML BASELINE")
     for b in sorted(out["baseline"], key=lambda b: b["started"]):
         print(" ", b["fired"][11:], b["rule"], "| start", b["started"][11:], "end", b["end"][11:], "|", b["status"], b["decision"], (b["created"] or {}) and b["created"].get("name"))
@@ -292,6 +311,8 @@ def main(argv):
         must(call("POST", f"{workflow('la-img-probe-' + rest[0])}/triggers/every/run?api-version=2019-05-01"))
     elif cmd == "rule":
         set_rule(*rest)
+    elif cmd == "threshold":
+        set_threshold(*rest)
     elif cmd == "plan":
         az("sre", "response-plan", "enable" if rest[0] == "on" else "disable", "-g", RG, "--agent-name", AGENT, "-n", "img-case-signals")
     elif cmd == "traffic":

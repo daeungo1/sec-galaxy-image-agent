@@ -8,6 +8,7 @@
     "service": { "type": "String" },
     "dryRun": { "type": "Bool", "defaultValue": true },
     "dedupeMinutes": { "type": "Int", "defaultValue": 60 },
+    "testNote": { "type": "String", "defaultValue": "" },
     "support": { "type": "SecureObject", "defaultValue": {} }
   },
   "triggers": {
@@ -129,8 +130,8 @@
                       "severity": "@if(equals(triggerBody()?['sev'], 'A'), 'critical', 'moderate')",
                       "require24X7Response": "@equals(triggerBody()?['sev'], 'A')",
                       "advancedDiagnosticConsent": "Yes",
-                      "title": "@{concat('[Sev ', triggerBody()?['sev'], '] Foundry image model degradation: ', triggerBody()?['region'])}",
-                      "description": "@{coalesce(triggerBody()?['summary'], triggerBody()?['reason'])}",
+                      "title": "@{concat(if(empty(parameters('testNote')), '', '[TEST] '), '[Sev ', triggerBody()?['sev'], '] Foundry image model degradation: ', triggerBody()?['region'])}",
+                      "description": "@{concat(parameters('testNote'), if(empty(parameters('testNote')), '', ' '), coalesce(triggerBody()?['summary'], triggerBody()?['reason']))}",
                       "problemStartTime": "@triggerBody()?['firedAt']",
                       "contactDetails": "@parameters('support')?['contact']",
                       "technicalTicketDetails": { "resourceId": "@triggerBody()?['resourceId']" }
