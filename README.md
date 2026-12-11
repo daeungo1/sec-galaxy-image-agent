@@ -34,7 +34,7 @@
 | 5 | 경보 통합 | 메트릭 경보 1분, 로그 경보 1~5분(설계안 1분)마다 평가해 전달 | Azure Monitor 경보 규칙, Action Group |
 | 6 | 담당자 알림 | 메일, SMS, 음성, Teams, Slack(웹훅). Case 관련 알림 시점은 1~3안에 따라 다름 | Action Group, Logic Apps |
 | 7 | Case Opener | Sev를 판정하고 Case를 열 시점을 결정. 1안은 Sev A면 바로 ⑨로 | Logic App (Consumption) |
-| 8 | 확인 · RCA | 경보를 직접 받아 읽기 전용으로 조사하고 판정을 회신 | Azure SRE Agent |
+| 8 | 확인 · RCA | 경보를 직접 받아 읽기 전용으로 조사하고 판정을 회신. 조사 기록과 학습 내용은 Agent에 남음 ([D](#d-sre-agent에-남는-기록)) | Azure SRE Agent |
 | 9 | Ticket | 60분 안의 같은 장애는 1건으로, US와 EU 동시 장애도 1건으로, Sev B를 A로 격상 | Logic App (Consumption) |
 | 10 | Support 케이스 | Sev A는 critical, Sev B는 moderate로 접수 | Azure Support API |
 
@@ -197,3 +197,18 @@ DRY_RUN으로 진행한 시나리오별 결과(오탐, Agent 조사 지연, Sev 
 | [tests/](tests/) | 훈련 도구, 처음 설계(HTML) 비교용 워크플로 |
 
 **비용**: SRE Agent는 조사하지 않아도 시간당 4 AAU가 과금되며, 중지가 아니라 **삭제해야** 멈춥니다. 프로브는 리전마다 하루 288장의 이미지를 만들며 `-DisableProbe`로 멈출 수 있습니다. 2026-12-11 시험 이후 랩의 프로브는 꺼 두었습니다.
+
+### D. SRE Agent에 남는 기록
+
+**경보마다 만든 조사 스레드와, 거기서 뽑은 학습 내용이 Agent 안에 남아 다음 조사에 쓰입니다.** ([메모리](https://learn.microsoft.com/azure/sre-agent/memory), [보안 개요](https://learn.microsoft.com/azure/sre-agent/security-overview#data-residency))
+
+| 기록 | 내용 | 보존 |
+|---|---|---|
+| 조사 스레드 | 경보별 조사 과정, 실행한 명령, RCA, 판정 회신(`GALAXY_VERDICT_V1`) | 직접 삭제할 때까지 |
+| 세션 인사이트 (자동 학습) | 스레드가 30분 조용해지면 증상, 해결 단계, 원인, 피할 점을 요약해 색인. 같은 리소스의 과거 장애를 먼저 참고 | 지속 |
+| 메모리 · 지식 문서 | 사용자가 저장한 사실, 업로드한 Runbook과 Postmortem (`.md`, `.txt`) | 지속 |
+| 실행 감사 로그 | 모든 `az` 명령을 Application Insights에 `AgentAzCliExecution` 이벤트로 기록 | Application Insights 보존 기간 |
+
+- 원본 로그와 메트릭은 따로 복사하지 않고, 스레드 안의 요약과 일부 결과만 남습니다.
+- 랩의 훈련 스레드도 학습 대상입니다. 운영 전환 전에 훈련 스레드를 지우거나 별도 Agent로 시작하는 것이 안전합니다.
+- 고객의 과거 장애 Postmortem을 지식 문서로 올리면 2차 테스트의 Agent 판단 비교에 쓸 수 있습니다.
