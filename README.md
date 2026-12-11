@@ -44,24 +44,6 @@
 | Sev B | 플랫폼 오류 하나, 또는 지연 | Support 케이스 (moderate) |
 | 케이스 없음 | 프로브만, 가용성 테스트만, 429 | 담당자 알림만 |
 
-### 랩 구성 리소스
-
-**리소스 그룹 `rg-sec-galaxy-image` (East US 2, Foundry EU는 Sweden Central)에 배포한 리소스입니다.** 종류별로 대표 이름 1개만 적었습니다.
-
-| # | 구성요소 | 리소스 종류 | 대표 이름 | 개수 | 캡처 화면 예시 |
-|---|---|---|---|---|---|
-| - | Foundry 모델 | Foundry (AI Services) 계정, 모델 배포 | `aif-galaxy-us-…` / 배포 `galaxy-image`, ..etc | 계정 2 | 배포 목록 (gpt-image-2.5-flare) |
-| 1 | 실제 이미지 프로브 | Logic App (Consumption) | `la-img-probe-us`, ..etc | 2 | 실행 기록 |
-| 2 | 가용성 테스트 | Application Insights, Standard test | `appi-galaxy-image` / `img-reach-us`, ..etc | 1 / 2 | 가용성 결과 |
-| 3 | 메트릭 경보 | Azure Monitor 메트릭 경보 규칙 | `img-5xx-us`, ..etc | 23 (훈련·자체 감시 포함) | 경보 규칙 목록, 발생 경보 목록 |
-| 4 | 로그 | Log Analytics Workspace, 로그 경보 규칙 | `law-galaxy-image` / `img-latency-us`, ..etc | 1 / 2 | 로그 쿼리 결과, 경보 조건 (1분 평가) |
-| 5 | 경보 통합 | Action Group | `ag-img-opener`, ..etc | 2 (Case Opener용, 담당자 메일용) | 알림 · 작업 목록 |
-| 7 | Case Opener | Logic App (Consumption) | `la-img-opener-opt2`, ..etc | 3 (1~3안) | 실행 기록 (Sev 판정, Agent 대기) |
-| 8 | 확인 · RCA | Azure SRE Agent, 대응 계획 | `sre-galaxy-image` / `img-case-signals` | 1 | 조사 스레드와 판정 회신 |
-| 9 | Ticket | Logic App (Consumption) | `la-img-ticket-opt2`, ..etc | 3 (1~3안) | 실행 기록 (Support API 호출) |
-| 10 | Support 케이스 | Azure Support 요청 | `[TEST] [Sev B] Foundry image model degradation: us` | 1 (시험 후 닫음) | 지원 요청 목록 |
-| - | 비교용 | Logic App (Consumption) | `la-img-html-baseline` | 1 | 처음 설계(HTML) 비교용 |
-
 ## 2. 1~3안 시나리오
 
 **감지와 경보는 같고, Case를 열기 전에 SRE Agent 판정을 기다리는지, 얼마나 기다리는지만 다릅니다.**
@@ -127,7 +109,43 @@
 
 DRY_RUN으로 진행한 시나리오별 결과(오탐, Agent 조사 지연, Sev B→A 격상, 자체 감시 등)는 [검증 기록](docs/validation.md)에 있습니다.
 
-## 5. 처음 설계(HTML)에서 보완한 점
+## 5. 운영 전에 정할 것
+
+1. **1~3안 선택과 Time limit 값.** 위 의사결정 포인트로 고르고, Agent 결과 시간을 p95로 다시 잽니다.
+2. **임계값을 비율로.** Prod 트래픽 기준으로 5xx, 429, 지연 임계값을 정합니다.
+3. **알림 채널과 시점.** 24시간 연락 수단, 안별 Case 알림 시점, 예비 리전 Case Opener 여부를 정합니다.
+4. **Support 조건.** ProDirect, Premier, Unified 중 하나와, Ticket 워크플로에 구독 범위 Support Request Contributor 역할이 필요합니다.
+
+## 6. 2차 테스트 계획
+
+**고객의 실제 장애 대응 Agent로 프로세스를 검증하고, 1~3안 중 하나를 정해 구체화합니다.**
+
+1. **고객 코드 이관**: 현재 GCP에서 쓰는 장애 대응 Agent 구성 코드(Agent.md, Skill.md, 연동 스크립트)를 받아 `sre-agent/`에 반영. Review 모드에서 승인이 필요한 명령은 제외
+2. **실제 프로세스 적용**: 고객의 장애 등급, 연락 체계, Case 접수 기준을 Case Opener와 Ticket 규칙에 반영
+3. **안 확정**: 1~3안 중 하나를 정하고 Time limit, 알림 시점, 담당자 역할을 확정
+4. **재검증**: 확정안으로 장애 시나리오를 다시 실행해 Alert, Agent 판정, Case Open 시간을 p95로 측정
+
+## 기술 세부 사항
+
+### A. 랩 구성 리소스
+
+**리소스 그룹 `rg-sec-galaxy-image` (East US 2, Foundry EU는 Sweden Central)에 배포한 리소스입니다.** 종류별로 대표 이름 1개만 적었습니다.
+
+| # | 구성요소 | 리소스 종류 | 대표 이름 | 개수 | 캡처 화면 예시 |
+|---|---|---|---|---|---|
+| - | Foundry 모델 | Foundry (AI Services) 계정, 모델 배포 | `aif-galaxy-us-…` / 배포 `galaxy-image`, ..etc | 계정 2 | 배포 목록 (gpt-image-2.5-flare) |
+| 1 | 실제 이미지 프로브 | Logic App (Consumption) | `la-img-probe-us`, ..etc | 2 | 실행 기록 |
+| 2 | 가용성 테스트 | Application Insights, Standard test | `appi-galaxy-image` / `img-reach-us`, ..etc | 1 / 2 | 가용성 결과 |
+| 3 | 메트릭 경보 | Azure Monitor 메트릭 경보 규칙 | `img-5xx-us`, ..etc | 23 (훈련·자체 감시 포함) | 경보 규칙 목록, 발생 경보 목록 |
+| 4 | 로그 | Log Analytics Workspace, 로그 경보 규칙 | `law-galaxy-image` / `img-latency-us`, ..etc | 1 / 2 | 로그 쿼리 결과, 경보 조건 (1분 평가) |
+| 5 | 경보 통합 | Action Group | `ag-img-opener`, ..etc | 2 (Case Opener용, 담당자 메일용) | 알림 · 작업 목록 |
+| 7 | Case Opener | Logic App (Consumption) | `la-img-opener-opt2`, ..etc | 3 (1~3안) | 실행 기록 (Sev 판정, Agent 대기) |
+| 8 | 확인 · RCA | Azure SRE Agent, 대응 계획 | `sre-galaxy-image` / `img-case-signals` | 1 | 조사 스레드와 판정 회신 |
+| 9 | Ticket | Logic App (Consumption) | `la-img-ticket-opt2`, ..etc | 3 (1~3안) | 실행 기록 (Support API 호출) |
+| 10 | Support 케이스 | Azure Support 요청 | `[TEST] [Sev B] Foundry image model degradation: us` | 1 (시험 후 닫음) | 지원 요청 목록 |
+| - | 비교용 | Logic App (Consumption) | `la-img-html-baseline` | 1 | 처음 설계(HTML) 비교용 |
+
+### B. 처음 설계(HTML)에서 보완한 점
 
 **배포와 시험, 공식 문서 확인으로 10가지를 바꿨습니다.**
 
@@ -152,23 +170,7 @@ DRY_RUN으로 진행한 시나리오별 결과(오탐, Agent 조사 지연, Sev 
 - **과거 장애 재현으로 Agent 판단 일치율 측정**: 고객의 장애 이력이 필요합니다.
 </details>
 
-## 6. 운영 전에 정할 것
-
-1. **1~3안 선택과 Time limit 값.** 위 의사결정 포인트로 고르고, Agent 결과 시간을 p95로 다시 잽니다.
-2. **임계값을 비율로.** Prod 트래픽 기준으로 5xx, 429, 지연 임계값을 정합니다.
-3. **알림 채널과 시점.** 24시간 연락 수단, 안별 Case 알림 시점, 예비 리전 Case Opener 여부를 정합니다.
-4. **Support 조건.** ProDirect, Premier, Unified 중 하나와, Ticket 워크플로에 구독 범위 Support Request Contributor 역할이 필요합니다.
-
-## 7. 2차 테스트 계획
-
-**고객의 실제 장애 대응 Agent로 프로세스를 검증하고, 1~3안 중 하나를 정해 구체화합니다.**
-
-1. **고객 코드 이관**: 현재 GCP에서 쓰는 장애 대응 Agent 구성 코드(Agent.md, Skill.md, 연동 스크립트)를 받아 `sre-agent/`에 반영. Review 모드에서 승인이 필요한 명령은 제외
-2. **실제 프로세스 적용**: 고객의 장애 등급, 연락 체계, Case 접수 기준을 Case Opener와 Ticket 규칙에 반영
-3. **안 확정**: 1~3안 중 하나를 정하고 Time limit, 알림 시점, 담당자 역할을 확정
-4. **재검증**: 확정안으로 장애 시나리오를 다시 실행해 Alert, Agent 판정, Case Open 시간을 p95로 측정
-
-## 8. 배포와 시험
+### C. 배포와 시험
 
 **PowerShell 7, Azure CLI, 대상 구독의 리소스 및 역할 할당 권한이 필요합니다.** 기본은 모든 안이 DRY_RUN입니다.
 
