@@ -64,6 +64,8 @@
 <rect x="330" y="418" width="960" height="4" rx="2" fill="#dde3ea"/>
 <path d="M570 420H1310" stroke="#6b3fa0" stroke-width="6" stroke-dasharray="8 6" opacity=".45" marker-end="url(#a)"/>
 <text x="584" y="448" font-size="13.5" font-weight="600" fill="#6b3fa0">Time limit 없음 → 판정 전까지 Case 미오픈</text>
+<path d="M30 196H1370" stroke="#8a99a8" stroke-width="1.5" stroke-dasharray="6 4"/>
+<path d="M30 328H1370" stroke="#8a99a8" stroke-width="1.5" stroke-dasharray="6 4"/>
 <rect x="30" y="538" width="1340" height="162" rx="10" fill="#fff" stroke="#cbd5e0"/>
 <text x="46" y="566" font-weight="600" font-size="15">추산 근거 (랩 실측 → Prod)</text>
 <text x="46" y="594" font-size="13.5" fill="#33414f"><tspan font-weight="600">Alert</tspan>  메트릭 수집 1분 이내 + 1분 평가. 랩 2분 37초~3분 37초 (경보 5회, Flare 실제 429는 3분 12초). Prod TPS가 커도 수집과 평가 주기가 정하므로 크게 줄지 않음</text>

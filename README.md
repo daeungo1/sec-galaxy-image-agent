@@ -6,12 +6,14 @@
 
 > [!IMPORTANT]
 > **TL;DR**
-> - **아키텍처**: 감시 신호 4종(실제 이미지 프로브, 가용성 테스트, 플랫폼 메트릭, 진단 로그) → Azure Monitor 경보 → **Case Opener**(Logic App)와 **SRE Agent**에 동시 전달 → **Ticket**(Logic App) → Azure Support API. 별도 DB나 서버는 없습니다.
-> - **판정 기준**: 같은 리전에서 프로브, 가용성 테스트, 플랫폼 오류 중 2종 이상이면 Sev A, 플랫폼 오류나 지연 하나면 Sev B입니다. 429는 케이스가 아니라 쿼터 문제로 알립니다.
-> - **1~3안 차이는 Case를 열기 전 Agent를 기다리는 시간뿐입니다.** 장애부터 Alert까지 약 3분은 같고, Case Open은 1안 약 3분 20초, 2안과 3안은 Agent가 정상이면 약 5분 20초입니다.
-> - **Agent 조사가 늦어질 때 갈립니다.** 2안은 Time limit 5분에 자동 Open(약 8분 20초)되고, 3안은 Time limit이 없어 판정 전까지 Case가 열리지 않습니다. 실제 지연 시험에서도 Agent가 승인 대기로 멈춘 적이 있습니다.
-> - **의사결정 포인트**: ① 오탐 Case를 감수하고 가장 빨리 열 것인가(1안) ② Case 품질과 시간 상한을 함께 가져갈 것인가(2안) ③ Agent 판단을 우선하고 지연은 사람이 감시할 것인가(3안).
-> - **실제 Flare로 검증**: 실제 429는 3분 12초에 경보가 울렸고 Case는 열리지 않았습니다. 실제 지연은 Sev B로 판정되어 **Microsoft Support 케이스가 실제로 접수**됐고(Support API 5초), Skill 보완 후 SRE Agent는 경보 144초 만에 판정을 회신했습니다.
+> - **아키텍처**: 감시 신호 4종(이미지 프로브, 가용성 테스트, 메트릭, 로그) → Azure Monitor 경보 → Case Opener · SRE Agent 동시 전달 → Ticket → Azure Support 케이스
+> - **판정 기준**: 신호 2종 이상 Sev A, 플랫폼 오류 · 지연 단독 Sev B, 429는 케이스 제외(쿼터 대응)
+> - **1~3안 차이**: Case Open 전 Agent 대기 시간만 상이. Alert 약 3분은 공통
+> - **Case Open 예상**: 1안 3분 20초, 2안 · 3안 5분 20초(Agent 정상)
+> - **Agent 조사 지연 시**: 2안 Time limit 5분 후 자동 Open(8분 20초), 3안 판정 전까지 미오픈
+> - **실제 Flare 검증**: 429 경보 3분 12초, 케이스 없음. 지연 Sev B 실제 Support 케이스 접수(API 5초). SRE Agent 판정 144초
+> - **의사결정 포인트**: 속도 우선(1안), 시간 상한과 Case 품질 병행(2안), Agent 판단 우선(3안)
+> - **다음 단계**: 고객 GCP 장애 대응 Agent 코드 기반 2차 테스트, 1~3안 중 1개 확정 및 구체화
 
 ## 1. 아키텍처 설계안
 
@@ -121,9 +123,17 @@ DRY_RUN으로 진행한 시나리오별 결과(오탐, Agent 조사 지연, Sev 
 2. **임계값을 비율로.** Prod 트래픽 기준으로 5xx, 429, 지연 임계값을 정합니다.
 3. **알림 채널과 시점.** 24시간 연락 수단, 안별 Case 알림 시점, 예비 리전 Case Opener 여부를 정합니다.
 4. **Support 조건.** ProDirect, Premier, Unified 중 하나와, Ticket 워크플로에 구독 범위 Support Request Contributor 역할이 필요합니다.
-5. **고객 Agent 자산 이식.** 고객의 Agent.md, Skill.md를 `sre-agent/`로 옮기고, Review 모드에서 승인이 필요한 명령을 쓰지 않는지 확인합니다.
 
-## 7. 배포와 시험
+## 7. 2차 테스트 계획
+
+**고객의 실제 장애 대응 Agent로 프로세스를 검증하고, 1~3안 중 하나를 정해 구체화합니다.**
+
+1. **고객 코드 이관**: 현재 GCP에서 쓰는 장애 대응 Agent 구성 코드(Agent.md, Skill.md, 연동 스크립트)를 받아 `sre-agent/`에 반영. Review 모드에서 승인이 필요한 명령은 제외
+2. **실제 프로세스 적용**: 고객의 장애 등급, 연락 체계, Case 접수 기준을 Case Opener와 Ticket 규칙에 반영
+3. **안 확정**: 1~3안 중 하나를 정하고 Time limit, 알림 시점, 담당자 역할을 확정
+4. **재검증**: 확정안으로 장애 시나리오를 다시 실행해 Alert, Agent 판정, Case Open 시간을 p95로 측정
+
+## 8. 배포와 시험
 
 **PowerShell 7, Azure CLI, 대상 구독의 리소스 및 역할 할당 권한이 필요합니다.** 기본은 모든 안이 DRY_RUN입니다.
 
@@ -149,4 +159,4 @@ DRY_RUN으로 진행한 시나리오별 결과(오탐, Agent 조사 지연, Sev 
 | [sre-agent/](sre-agent/) | 조사 Agent와 Skill. 고객의 Agent.md, Skill.md를 옮길 위치 |
 | [tests/](tests/) | 훈련 도구, 처음 설계(HTML) 비교용 워크플로 |
 
-**비용**: SRE Agent는 조사하지 않아도 시간당 4 AAU가 과금되며, 중지가 아니라 **삭제해야** 멈춥니다. 프로브는 리전마다 하루 288장의 이미지를 만들며 `-DisableProbe`로 멈출 수 있습니다.
+**비용**: SRE Agent는 조사하지 않아도 시간당 4 AAU가 과금되며, 중지가 아니라 **삭제해야** 멈춥니다. 프로브는 리전마다 하루 288장의 이미지를 만들며 `-DisableProbe`로 멈출 수 있습니다. 2026-12-11 시험 이후 랩의 프로브는 꺼 두었습니다.
