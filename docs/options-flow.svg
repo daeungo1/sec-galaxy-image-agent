@@ -7,7 +7,7 @@
 <rect x="30" y="90" width="1340" height="150" rx="12" fill="#fff" stroke="#cbd5e0"/>
 <rect x="30" y="90" width="8" height="150" rx="4" fill="#0078d4"/>
 <text x="58" y="132" font-size="22" font-weight="700" fill="#0078d4">1안</text><text x="58" y="160" font-size="15" font-weight="600">즉시 Open</text>
-<rect x="58" y="178" width="84" height="24" rx="12" fill="#0078d4"/><text x="100" y="195" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">우선 적용</text>
+<rect x="58" y="178" width="64" height="24" rx="12" fill="#0078d4"/><text x="90" y="195" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">확정</text>
 <rect x="200" y="110" width="230" height="66" rx="10" fill="#e8f2fc" stroke="#0078d4"/>
 <text x="315.0" y="138" font-size="15" font-weight="600" text-anchor="middle">Sev A 판정</text><text x="315.0" y="160" font-size="13" fill="#4a5a6a" text-anchor="middle">A 한도 또는 2종</text>
 <path d="M434 143H460" stroke="#5b6b7c" stroke-width="1.6" marker-end="url(#a)"/>

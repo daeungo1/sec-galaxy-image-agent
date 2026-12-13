@@ -1,24 +1,39 @@
 # Galaxy Image 이미지 모델 장애 대응 Agent
 
-**아키텍처 설계 · 테스트 가이드** · 기준일 2026-12-13
+**아키텍처 설계 · 테스트 종합 가이드** · 기준일 2026-12-13
 
-Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에서 감지하고, 심각도(Sev)를 판정해 **Microsoft Support Case를 자동으로 여는** 구성입니다. 실제 Support Case로 시험해 검증했습니다.
+Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에서 감지하고, 심각도(Sev)를 판정해 **Microsoft Support Case를 자동으로 여는** 구성입니다. 처음 설계를 검증해 1~3안을 만들고, 비교 시험 뒤 1안으로 확정해 실제 Support Case로 검증했습니다.
 
 > [!IMPORTANT]
 > **TL;DR**
-> 1. **구성 (1안 확정)**: 경보 → Sev 판정 → Sev A는 즉시 Case, Sev B는 SRE Agent 확인 후 Case
->    - 1-1. Agent 권고는 Case를 연 뒤 자동 반영 (Sev 하향, 닫기 검토 메모)
-> 2. **검증**: 실제 Case로 18회 시험, 16회 기대대로 판정
->    - 2-1. Sev A는 경보 후 3~9초, Sev B는 약 2분에 Case 접수
-> 3. **Production 준비**: 고객의 기존 Foundry 계정에 연결, 기준값은 설정 파일에서 Custom
-> 4. **남은 결정**: Agent 무응답 시 처리, 지연 경보 보완, 연락 체계
+> 1. **진행 흐름**: 처음 설계 검토 → 1~3안 설계 · 비교 시험 → 1안 확정 → 실제 Case 시험 → Production 준비
+> 2. **1~3안 비교 → 1안 확정**: Case 전 Agent 대기 방식만 다른 세 안 중, Case가 가장 빠르고 Agent 상태와 무관한 1안 선택
+>    - 2-1. 1안의 단점(오탐 Case)은 Agent 권고로 사후 하향 · 닫기 검토 메모
+> 3. **1안 검증**: 실제 Support Case로 18회 시험, 16회 기대대로 판정
+>    - 3-1. Sev A는 경보 후 3~9초, Sev B는 약 2분에 Case 접수
+> 4. **Production 준비**: 고객의 기존 Foundry 계정에 연결, 기준값은 설정 파일에서 Custom, 운영 전 결정 4건
 
 > [!NOTE]
 > Sev 기준, 임계값, 장애 시나리오는 **검증용 Sample**입니다. Production에서는 고객의 장애 등급, 실제 트래픽, 연락 체계에 맞춰 다시 정합니다.
 
+## 진행 흐름 한눈에
+
+**앞의 세 단계에서 방식을 정하고, 뒤의 세 단계에서 1안을 실제로 검증해 운영할 수 있게 정리했습니다.**
+
+![진행 흐름](docs/journey.svg)
+
+| 단계 | 시기 | 한 일 | 결과 | 자세히 |
+|---|---|---|---|---|
+| 1. 처음 설계 검토 | 출발점 | 고객 HTML 설계를 실제로 배포해 확인 | 리전, 인증, 중복 차단 등 10가지 보완 | [1장](#1-아키텍처) |
+| 2. 1~3안 설계 | 설계 | Case 전 Agent 대기 방식을 3가지로 설계 | 같은 코드, 배포 옵션만 다름 | [2장](#2-13안-설계와-비교-시험) |
+| 3. 비교 시험 | 12-10~11 | 세 안을 나란히 배포해 같은 경보로 비교 | 결함 5건 수정, 2안으로 실제 Case 1건 | [2장](#2-13안-설계와-비교-시험) |
+| 4. 1안 확정 | 12-13 | 속도, Agent 장애 영향, 오탐 처리 비교 | 1안 | [3장](#3-1안-확정) |
+| 5. 실제 Case 시험 | 12-13 | 6개 조건 × 3회, 실제 Support Case 접수 | 18회 중 16회 기대대로, 보완 7건 | [5장](#5-실제-case-종합-테스트) |
+| 6. Production 준비 | 12-13 | 기존 계정 연결, 설정 분리, 판단 기록 보존 | DRY_RUN → 실제 Case 단계 전환 | [6장](#6-production-적용) |
+
 ## 1. 아키텍처
 
-**모든 신호를 Azure Monitor 경보로 모아 Case Opener와 SRE Agent에 동시에 보냅니다.** 진한 테두리는 직접 구현한 부분, 흰 상자는 Azure 기본 기능입니다.
+**모든 신호를 Azure Monitor 경보로 모아 Case Opener와 SRE Agent에 동시에 보냅니다.** 1~3안 모두 이 구성을 공유합니다. 진한 테두리는 직접 구현한 부분, 흰 상자는 Azure 기본 기능입니다.
 
 ![아키텍처](docs/architecture.svg)
 
@@ -47,7 +62,85 @@ Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에�
 
 </details>
 
-## 2. 장애 처리 흐름
+<details>
+<summary><b>처음 설계(HTML)에서 바꾼 점 (10가지)</b></summary>
+
+**배포와 시험, 공식 문서 확인으로 바꿨습니다.**
+
+| 처음 설계 | 문제 | 설계안 | 근거 |
+|---|---|---|---|
+| US, UK endpoint | Flare가 UK 리전에 없음 | US + Sweden Central | [리전별 제공 모델](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure-region-availability) |
+| 리전 이중화로 여유 확보 | Global Standard 쿼터가 구독 단위로 합산되어 429에는 도움이 안 됨 | 429는 쿼터 증설과 함께 Sev 기준으로 판정 | [쿼터 문서](https://learn.microsoft.com/azure/foundry/openai/quotas-limits) |
+| 가용성 테스트에 api-key | 키 인증을 끈 계정에서 사용 불가 | 프로브는 관리 ID, 가용성 테스트는 키 없이 401 확인 | 배포 확인 |
+| 5xx와 가용률을 2종으로 계산 | 같은 원천이라 5xx만으로 Sev A가 됨 | 플랫폼 오류 1종으로 묶음 | 규칙 분석 |
+| 가용성 테스트만 실패하면 Case 없음 | 게이트웨이가 멈추면 5xx도 기록되지 않아 큰 장애를 놓침 | 프로브 + 가용성 테스트면 Sev A | 규칙 분석 |
+| 최근 10분에 시작한 경보만 결합 | 먼저 울린 경보가 빠져 A가 B로 낮아짐 | 지금 울리는 경보를 모두 결합 | 시험에서 확인 |
+| Case Opener 동시 실행 1개 | Sev B 대기가 Sev A를 막음 | Case Opener는 병렬, Ticket만 1개씩 | 시험에서 414초 대기 |
+| 시간 단위 ticket 이름으로 중복 방지 | 정시를 넘기면 2건, A와 B가 따로 열림 | 실행 이력으로 중복 차단, B→A 격상 | 시험에서 확인 |
+| 고정 시간 대기 | Agent가 일찍 답해도 끝까지 기다림 | 10초마다 판정 조회, 대기는 경보 시각 기준 | 시험에서 확인 |
+| Agent 조사 병합 (기본 3시간) | 경보별 판정을 구분할 수 없음 | 병합 끔, 판정에 경보 ID 포함, 해소된 경보 정리 | 시험에서 확인 |
+
+</details>
+
+## 2. 1~3안 설계와 비교 시험
+
+**감지와 경보는 같고, Case를 열기 전에 SRE Agent 판정을 기다리는지, 얼마나 기다리는지만 다른 세 안을 설계했습니다.** 세 안은 같은 코드이며 배포 옵션 `-Options`와 대기 시간만 다릅니다.
+
+![1~3안 처리 흐름](docs/options-flow.svg)
+
+| 의사결정 포인트 | 1안 즉시 Open | 2안 Agent Time limit | 3안 Agent 주도 |
+|---|---|---|---|
+| Case Open 전 Agent 대기 | 없음 | 최대 5분 | 판정까지 (제한 없음) |
+| 오탐일 때 | Case가 열리고 Agent 권고로 메모 | Agent가 걸러 Case 없음 | Agent가 걸러 Case 없음 |
+| Agent 조사 지연 시 | 영향 없음 | 5분에 자동 Open | Case 미오픈 |
+| 이런 조건에 맞음 | 가장 짧은 SLA, 오탐 Case 감수 가능 | 시간 상한과 Case 품질이 모두 필요 | 기존 Agent.md, Skill.md의 판단을 우선 |
+
+대기 시간은 경보 시각부터 재므로 처리가 밀려도 늘어나지 않습니다.
+
+### 비교 시험 (2026-12-10~11)
+
+**세 안을 나란히 배포하고 같은 경보를 보내 결과를 비교했습니다.** 12-10은 판단만 기록하는 DRY_RUN(`gpt-image-2`로 대신), 12-11은 실제 Flare 트래픽으로 2안만 실제 Support Case를 열었습니다. 시간은 경보부터 Case 기록까지입니다.
+
+| 시나리오 | 1안 | 2안 | 3안 | 보여 준 점 |
+|---|---|---|---|---|
+| Sev A (프로브 + 플랫폼 오류), 3회 | **3회 모두 A**, 4~7초 | 1회 누락, 2회 B, 3회 A (84초) | 1회 누락, 2회 B, 3회 A (86초) | 2·3안은 Agent 결함이 곧 Case 누락 · 하향. 결함 수정 후 통과 |
+| Sev B 뒤에 Sev A | A, 4초 | B 133초 → 같은 Case를 A로 격상 | B 135초 → A로 격상 | 세 안 모두 Case 1건으로 처리 |
+| 오탐 (정상 트래픽에 경보) | A, 5초 + 정리 권고 | Case 없음 | Case 없음 | 2·3안은 오탐을 Case 전에 걸러냄 |
+| Agent 조사 지연 (대응 계획 끔) | A, 6초 | A, 308초 (Time limit) | A, 603초 (랩 안전장치) | 1안만 Agent 상태와 무관 |
+| 프로브만 실패 | Case 없음 | Case 없음 | Case 없음 | 세 안 모두 통과 |
+| 실제 Flare 지연 (12-11) | 기록만 | **실제 Sev B Case 접수** | 기록만 | Agent가 멈춰 Time limit에 접수. Skill 수정 후 144초에 권고 회신 |
+
+<details>
+<summary><b>비교 시험에서 찾아 고친 결함 (5건)</b></summary>
+
+| # | 결함 | 수정 |
+|---|---|---|
+| 1 | 먼저 울린 경보의 `no_case` 권고가 뒤이은 Sev A까지 취소 | `open`은 연관 경보 어느 것의 권고든 받고, `downgrade` · `no_case`는 그 경보 자신의 권고만 받음 |
+| 2 | 오래 울리던 경보를 Sev 판정과 Agent 조사가 놓침 | 시작 시각과 관계없이 지금 울리는 경보를 모두 셈. Agent 조회 명령을 Skill에 필수로 명시 |
+| 3 | 프로브의 권한 오류(401)가 장애 증거로 집계 | 400 · 401 · 403 · 404는 장애 증거에서 제외하고 담당자에게 따로 알림 |
+| 4 | 빠르게 끝나는 오류 응답이 지연 p95를 낮춤 | HTTP 200 응답만 집계 |
+| 5 | 꺼 둔 규칙의 경보가 계속 증거로 남음 | 규칙을 끌 때 남은 경보를 Closed로 정리 |
+
+12-11 실제 Flare 시험에서는 Agent가 사람 승인이 필요한 로그 조회 명령에서 멈췄습니다. Skill에서 그 명령을 금지하고 프로브 메트릭을 쓰게 한 뒤, 같은 시험에서 144초에 권고를 회신했습니다. 상세는 [검증 기록](docs/validation.md#이전-시험-2026-12-1012-11)에 있습니다.
+
+</details>
+
+## 3. 1안 확정
+
+**2026-12-13, Case Open 속도와 안정성을 우선해 1안으로 확정했습니다.** 1안의 단점인 오탐 Case는 Agent 권고로 사후에 처리합니다.
+
+| 판단 기준 | 1안 즉시 Open | 2안 · 3안 (Case 전 Agent 대기) | 근거 |
+|---|---|---|---|
+| Case Open 속도 | 경보 후 수 초 | Agent 판정까지 1분 반 이상, Agent 조사 지연 시 5~10분 | 비교 시험 |
+| Agent 장애 · 결함의 영향 | 없음 (Case는 규칙으로 열림) | Case 누락 · Sev 하향 위험. 2안은 Time limit로 상한, 3안은 상한 없음 | 비교 시험 Sev A 1·2회차 |
+| 오탐 처리 | Case가 열린 뒤 Agent 권고로 하향 · 닫기 검토 메모 | Case를 열기 전에 걸러냄 | 비교 시험 오탐 시나리오 |
+
+![실제 장애 시 소요 시간](docs/options-timeline.svg)
+
+- **1안의 단점 보완**: Agent 권고가 오면 Ticket이 같은 Case에 자동 반영합니다 (`downgrade` → Sev B 하향 + 메모, `no_case` → 닫기 검토 메모).
+- **2안 전환 여지**: 같은 코드라 배포 옵션만 바꾸면 됩니다. 1안 운영 중 Agent 권고와 실제 결과의 일치율을 쌓아 판단합니다 ([7장](#7-운영-전에-정할-것)).
+
+## 4. 1안 장애 처리 흐름
 
 **Sev A는 기다리지 않고 Case를 열고, Agent 권고는 사후에 반영합니다.** Sev B는 Agent가 장애를 확인한 뒤 엽니다.
 
@@ -59,9 +152,9 @@ Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에�
 | **B** | 429 5건 초과 · 지연 p95 10초 초과(2건 이상) · 5xx 1건 이상 | moderate, Agent 확인 후 |
 | 없음 | 프로브 또는 가용성 테스트만 실패 | 없음 (담당자 알림) |
 
-## 3. 테스트 결과
+## 5. 실제 Case 종합 테스트
 
-**실제 트래픽으로 장애를 일으켜 실제 Microsoft Support Case로 접수했습니다.** 시험 Case는 제목에 `[TEST]`를 붙이고 실행 직후 닫았습니다.
+**확정한 1안을 실제 트래픽으로 장애를 일으켜 실제 Microsoft Support Case로 검증했습니다.** 시험 Case는 제목에 `[TEST]`를 붙이고 실행 직후 닫았습니다.
 
 ![실제 Case 종합 테스트 결과](docs/test-results.svg)
 
@@ -95,7 +188,7 @@ Ticket 워크플로가 Azure Support API로 연 Case의 접수 메일입니다.
 
 </details>
 
-## 4. Production 적용
+## 6. Production 적용
 
 **리소스 구성과 코드는 Production 기준으로 준비했습니다.** 고객별로 바꿀 값은 설정 파일 하나([config/production.sample.json](config/production.sample.json))에 모았습니다.
 
@@ -130,51 +223,28 @@ Ticket 워크플로가 Azure Support API로 연 Case의 접수 메일입니다.
 
 | 항목 | 이 저장소 (Sample) | Production에서 할 일 |
 |---|---|---|
-| Sev 기준 · 임계값 | [2장](#2-장애-처리-흐름)의 429 건수, 지연 초, 2종 결합 | 고객 장애 등급과 SLA, 실제 TPS · 지연 기준선으로 `thresholdOverrides` 설정. 건수 대신 비율(%) 권장 |
+| Sev 기준 · 임계값 | [4장](#4-1안-장애-처리-흐름)의 429 건수, 지연 초, 2종 결합 | 고객 장애 등급과 SLA, 실제 TPS · 지연 기준선으로 `thresholdOverrides` 설정. 건수 대신 비율(%) 권장 |
 | Alert Rule | 429 · 지연 · 5xx · 프로브 · 가용성 ([alerts.bicep](infra/modules/alerts.bicep)) | 규칙 추가 · 변경 시 [main.bicep](infra/main.bicep)의 신호 맵에도 등록 (빠지면 Case Opener가 무시) |
 | 장애 시나리오 | 429, 지연, 5xx(훈련) 6종 | 고객 장애 이력과 Postmortem으로 재정의 |
 | Agent 판단 | 이 저장소의 Skill과 Agent 지침 | 고객 Agent.md, Skill.md를 `sre-agent/`에 옮기되 권고 줄 형식(`GALAXY_VERDICT_V1`)은 유지 ([계약](logicapp/README.md#agent-권고-줄)) |
-| 대기 시간 | Sev B 8분, 중복 차단 5분 (랩) | Sev B 15분, 중복 차단 60분. **중복 차단은 Sev B 대기보다 길게** (위 "테스트로 찾아 보완한 점" 7번) |
+| 대기 시간 | Sev B 8분, 중복 차단 5분 (랩) | Sev B 15분, 중복 차단 60분. **중복 차단은 Sev B 대기보다 길게** ([5장](#5-실제-case-종합-테스트) "테스트로 찾아 보완한 점" 7번) |
 | Case 내용 · 알림 | 시험용 `[TEST]` 제목, 메일 | 실제 서비스 정보와 영향 범위, SMS · 음성 · Teams 등 고객 연락 체계 |
 
 </details>
 
-## 5. 운영 전에 정할 것
+## 7. 운영 전에 정할 것
 
 | # | 결정 사항 | 배경 |
 |---|---|---|
 | 1 | Agent가 회신하지 않을 때 Sev B 처리 | 지금은 대기 끝에 경보가 남아 있을 때만 접수. 시험 중 그사이 경보가 해소되어 Case가 없던 경우 1회 |
 | 2 | 지연 경보 보완 | 진단 로그 기반 경보가 1회 울리지 않음. 메트릭 기반 경보와 함께 두는 방안 검토 ([문서](https://learn.microsoft.com/azure/azure-monitor/alerts/alerts-troubleshoot-log#a-log-search-alert-didnt-fire-when-it-should-have)) |
 | 3 | 연락 체계 | critical Case용 전화번호, 24시간 연락 수단, 알림 채널 |
-| 4 | Support 조건 | ProDirect, Premier, Unified 중 하나와 구독 범위 Support 권한 |
-| 5 | 2안 전환 기준 | 1안 운영에서 Agent 권고 정확도를 쌓은 뒤 Case 전 Agent 대기(2안) 여부 결정 |
+| 4 | 2안 전환 기준 | 1안 운영에서 Agent 권고 정확도를 쌓은 뒤 Case 전 Agent 대기(2안) 여부 결정 |
 
 ## 부록
 
 <details>
-<summary><b>A. 1~3안 비교 (1안 확정)</b></summary>
-
-**Case를 열기 전에 SRE Agent 판정을 기다리는지, 얼마나 기다리는지만 다릅니다.** 세 안은 같은 코드이고 배포 옵션만 다릅니다.
-
-| 의사결정 포인트 | 1안 즉시 Open | 2안 Agent Time limit | 3안 Agent 주도 |
-|---|---|---|---|
-| Case Open 전 Agent 대기 | 없음 | 최대 5분 | 판정까지 (제한 없음) |
-| 오탐일 때 | Case가 열리고 Agent 권고로 메모 | Agent가 걸러 Case 없음 | Agent가 걸러 Case 없음 |
-| Agent 조사 지연 시 | 영향 없음 | 5분에 자동 Open | Case 미오픈 |
-| 이런 조건에 맞음 | 가장 짧은 SLA, 오탐 Case 감수 가능 | 시간 상한과 Case 품질이 모두 필요 | 기존 Agent.md, Skill.md의 판단을 우선 |
-
-![실제 장애 시 소요 시간](docs/options-timeline.svg)
-
-세 안은 같은 코드이고 배포 옵션 `-Options`와 대기 시간만 다릅니다. 대기 시간은 경보 시각부터 재므로 처리가 밀려도 늘어나지 않습니다.
-
-![1~3안 처리 흐름](docs/options-flow.svg)
-
-![실제 장애 시 소요 시간](docs/options-timeline.svg)
-
-</details>
-
-<details>
-<summary><b>B. 장애 시작부터 경보까지 약 3분인 이유</b></summary>
+<summary><b>A. 장애 시작부터 경보까지 약 3분인 이유</b></summary>
 
 | 단계 | 대략 시간 | 내용 |
 |---|---|---|
@@ -188,7 +258,7 @@ Prod TPS가 높아도 수집과 평가 주기는 줄지 않아 하한은 약 2�
 </details>
 
 <details>
-<summary><b>C. 배포 방법과 저장소 구성</b></summary>
+<summary><b>B. 배포 방법과 저장소 구성</b></summary>
 
 **PowerShell 7, Azure CLI, 대상 구독의 리소스 및 역할 할당 권한이 필요합니다.** 설정은 main.bicep 기본값, `-ConfigFile`, 명령줄 순서로 덮어씁니다.
 
@@ -229,7 +299,7 @@ bash tests/option1-suite.sh ./out 3
 </details>
 
 <details>
-<summary><b>D. 랩 구성 리소스</b></summary>
+<summary><b>C. 랩 구성 리소스</b></summary>
 
 **리소스 그룹 `rg-sec-galaxy-image` (East US 2, Foundry EU는 Sweden Central)에 배포했습니다.** 종류별로 대표 이름 1개만 적었습니다.
 
@@ -251,7 +321,7 @@ bash tests/option1-suite.sh ./out 3
 </details>
 
 <details>
-<summary><b>E. SRE Agent에 남는 기록</b></summary>
+<summary><b>D. SRE Agent에 남는 기록</b></summary>
 
 **경보마다 만든 조사 스레드와, 거기서 뽑은 학습 내용이 Agent 안에 남아 다음 조사에 쓰입니다.** ([메모리](https://learn.microsoft.com/azure/sre-agent/memory), [보안 개요](https://learn.microsoft.com/azure/sre-agent/security-overview#data-residency))
 
@@ -267,37 +337,10 @@ bash tests/option1-suite.sh ./out 3
 </details>
 
 <details>
-<summary><b>F. 처음 설계(HTML)에서 바꾼 점</b></summary>
-
-**배포와 시험, 공식 문서 확인으로 10가지를 바꿨습니다.**
-
-| 처음 설계 | 문제 | 설계안 | 근거 |
-|---|---|---|---|
-| US, UK endpoint | Flare가 UK 리전에 없음 | US + Sweden Central | [리전별 제공 모델](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure-region-availability) |
-| 리전 이중화로 여유 확보 | Global Standard 쿼터가 구독 단위로 합산되어 429에는 도움이 안 됨 | 429는 쿼터 증설과 함께 Sev 기준으로 판정 | [쿼터 문서](https://learn.microsoft.com/azure/foundry/openai/quotas-limits) |
-| 가용성 테스트에 api-key | 키 인증을 끈 계정에서 사용 불가 | 프로브는 관리 ID, 가용성 테스트는 키 없이 401 확인 | 배포 확인 |
-| 5xx와 가용률을 2종으로 계산 | 같은 원천이라 5xx만으로 Sev A가 됨 | 플랫폼 오류 1종으로 묶음 | 규칙 분석 |
-| 가용성 테스트만 실패하면 Case 없음 | 게이트웨이가 멈추면 5xx도 기록되지 않아 큰 장애를 놓침 | 프로브 + 가용성 테스트면 Sev A | 규칙 분석 |
-| 최근 10분에 시작한 경보만 결합 | 먼저 울린 경보가 빠져 A가 B로 낮아짐 | 지금 울리는 경보를 모두 결합 | 시험에서 확인 |
-| Case Opener 동시 실행 1개 | Sev B 대기가 Sev A를 막음 | Case Opener는 병렬, Ticket만 1개씩 | 시험에서 414초 대기 |
-| 시간 단위 ticket 이름으로 중복 방지 | 정시를 넘기면 2건, A와 B가 따로 열림 | 실행 이력으로 중복 차단, B→A 격상 | 시험에서 확인 |
-| 고정 시간 대기 | Agent가 일찍 답해도 끝까지 기다림 | 10초마다 판정 조회, 대기는 경보 시각 기준 | 시험에서 확인 |
-| Agent 조사 병합 (기본 3시간) | 경보별 판정을 구분할 수 없음 | 병합 끔, 판정에 경보 ID 포함, 해소된 경보 정리 | 시험에서 확인 |
-
-</details>
-
-<details>
-<summary><b>G. 2차 테스트 계획</b></summary>
+<summary><b>E. 2차 테스트 계획</b></summary>
 
 1. **고객 코드 이관**: 고객의 장애 대응 Agent 구성(Agent.md, Skill.md, 연동 스크립트)을 `sre-agent/`에 반영
 2. **실제 프로세스 적용**: 고객의 장애 등급, 연락 체계, Case 접수 기준을 설정 파일과 Ticket 규칙에 반영
 3. **재검증**: 같은 시험 도구로 경보, Case 접수, Agent 권고 시간을 다시 측정
-
-</details>
-
-<details>
-<summary><b>H. 이전 시험 (2026-12-10~11)</b></summary>
-
-1~3안을 나란히 배포해 DRY_RUN으로 비교했고, 2안으로 실제 Sev B Case 1건을 접수했습니다. 결과는 [검증 기록](docs/validation.md#이전-시험-2026-12-1012-11)에 있습니다.
 
 </details>

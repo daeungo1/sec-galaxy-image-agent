@@ -27,7 +27,7 @@
 </defs>
 <rect width="1500" height="900" rx="14" fill="#f7f9fb"/>
 <text x="30" y="40" font-size="21" font-weight="600">아키텍처 설계안</text>
-<text x="30" y="64" font-size="13.5" fill="#4a5a6a">모든 신호 → Azure Monitor 경보 → Case Opener와 SRE Agent에 동시 전달. 1안(Sev A 즉시 Open) 우선 적용 기준이며 2안·3안은 ⑦의 대기 시간만 다릅니다. 파란 글씨 = Azure 제품 · 진한 테두리 = Custom 구현 · 흰 상자 = Azure 기본 기능</text>
+<text x="30" y="64" font-size="13.5" fill="#4a5a6a">모든 신호 → Azure Monitor 경보 → Case Opener와 SRE Agent에 동시 전달. 1안(Sev A 즉시 Open) 확정 기준이며 2안·3안은 ⑦의 대기 시간만 다릅니다. 파란 글씨 = Azure 제품 · 진한 테두리 = Custom 구현 · 흰 상자 = Azure 기본 기능</text>
 
 <rect x="20" y="84" width="1460" height="150" rx="12" fill="#eef2f6"/>
 <rect x="20" y="246" width="1460" height="634" rx="12" fill="#eef2f6"/>
