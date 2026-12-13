@@ -42,9 +42,9 @@
 <rect x="230" y="120" width="160" height="80" rx="10" class="b"/>
 <text x="310" y="153" class="h">사용자</text><text x="310" y="177" class="s">Galaxy 기기 · 앱</text>
 <rect x="440" y="104" width="340" height="116" rx="10" fill="none" stroke="#8a97a5" stroke-dasharray="6 4"/>
-<rect x="450" y="92" width="62" height="18" fill="#eef2f6"/><text x="456" y="106" class="sub">고객 GCP</text>
+<rect x="450" y="92" width="62" height="18" fill="#eef2f6"/><text x="456" y="106" class="sub">고객 앱</text>
 <rect x="458" y="120" width="304" height="84" rx="10" class="b"/>
-<text x="610" y="148" class="h">Galaxy Image App</text><text x="610" y="170" class="p">고객 GCP</text><text x="610" y="191" class="s">모델 호출만 · 텔레메트리 없음</text>
+<text x="610" y="148" class="h">Galaxy Image App</text><text x="610" y="170" class="p">이미지 생성 요청</text><text x="610" y="191" class="s">Foundry API 호출</text>
 <path class="l" d="M392 160H456"/><text x="406" y="152" class="e">요청</text>
 <rect x="860" y="110" width="560" height="104" rx="10" fill="#fff" stroke="#0078d4" stroke-width="2"/>
 <text x="1140" y="138" class="h">gpt-image-2.5-flare</text><text x="1140" y="160" class="p">Microsoft Foundry · Global Standard</text>

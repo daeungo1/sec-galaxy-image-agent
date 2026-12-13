@@ -4,7 +4,7 @@
 
 **목적**: Image 모델을 안정적으로 운영하도록 장애를 모니터링하고 긴급 대응하는 Agent 구성을 실제로 시험해, 알맞은 아키텍처를 설계합니다.
 
-**대상**: 고객 GCP의 Galaxy Image 앱이 호출하는 Microsoft Foundry `gpt-image-2.5-flare`. 앱은 텔레메트리를 보내지 않으므로 Azure 쪽 신호만 씁니다. 기준일 2026-12-13.
+**범위**: Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에서 감지하고 Support Case까지 여는 장애 대응 Agent 구성. 기준일 2026-12-13.
 
 > [!IMPORTANT]
 > **TL;DR**
@@ -197,7 +197,7 @@ Prod TPS가 높아도 수집과 평가 주기는 줄지 않아 하한은 약 2�
 
 **고객의 실제 장애 대응 Agent와 프로세스로 1안을 구체화합니다.**
 
-1. **고객 코드 이관**: GCP에서 쓰는 장애 대응 Agent 구성(Agent.md, Skill.md, 연동 스크립트)을 `sre-agent/`에 반영
+1. **고객 코드 이관**: 고객이 쓰는 장애 대응 Agent 구성(Agent.md, Skill.md, 연동 스크립트)을 `sre-agent/`에 반영
 2. **실제 프로세스 적용**: 고객의 장애 등급, 연락 체계, Case 접수 기준을 Case Opener와 Ticket 규칙에 반영 ([7장](#7-production-적용-시-custom-항목))
 3. **재검증**: 같은 시험 도구로 시나리오를 다시 돌려 경보, Case Open, Agent 권고 시간을 p95로 측정
 
