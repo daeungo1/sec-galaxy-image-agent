@@ -9,7 +9,7 @@
 <text x="58" y="132" font-size="22" font-weight="700" fill="#0078d4">1안</text><text x="58" y="160" font-size="15" font-weight="600">즉시 Open</text>
 <rect x="58" y="178" width="84" height="24" rx="12" fill="#0078d4"/><text x="100" y="195" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">우선 적용</text>
 <rect x="200" y="110" width="230" height="66" rx="10" fill="#e8f2fc" stroke="#0078d4"/>
-<text x="315.0" y="138" font-size="15" font-weight="600" text-anchor="middle">Sev A 판정</text><text x="315.0" y="160" font-size="13" fill="#4a5a6a" text-anchor="middle">규칙 2종 이상</text>
+<text x="315.0" y="138" font-size="15" font-weight="600" text-anchor="middle">Sev A 판정</text><text x="315.0" y="160" font-size="13" fill="#4a5a6a" text-anchor="middle">A 한도 또는 2종</text>
 <path d="M434 143H460" stroke="#5b6b7c" stroke-width="1.6" marker-end="url(#a)"/>
 <rect x="466" y="110" width="230" height="66" rx="10" fill="#e8f2fc" stroke="#0078d4"/>
 <text x="581.0" y="138" font-size="15" font-weight="600" text-anchor="middle">즉시 Case Open</text><text x="581.0" y="160" font-size="13" fill="#4a5a6a" text-anchor="middle">Agent 대기 없음</text>
@@ -18,7 +18,7 @@
 <text x="847.0" y="138" font-size="15" font-weight="600" text-anchor="middle">SRE Agent 사후 분석</text><text x="847.0" y="160" font-size="13" fill="#4a5a6a" text-anchor="middle">판정은 권고로 도착</text>
 <path d="M966 143H992" stroke="#5b6b7c" stroke-width="1.6" marker-end="url(#a)"/>
 <rect x="998" y="110" width="230" height="66" rx="10" fill="#e8f2fc" stroke="#0078d4"/>
-<text x="1113.0" y="138" font-size="15" font-weight="600" text-anchor="middle">오탐이면 사후 하향</text><text x="1113.0" y="160" font-size="13" fill="#4a5a6a" text-anchor="middle">담당자가 정리</text>
+<text x="1113.0" y="138" font-size="15" font-weight="600" text-anchor="middle">Agent 권고 자동 반영</text><text x="1113.0" y="160" font-size="13" fill="#4a5a6a" text-anchor="middle">Sev 하향 · 닫기 검토 메모</text>
 <text x="200" y="210" font-size="13.5"><tspan font-weight="600" fill="#0078d4">장점</tspan>  가장 빠름, Agent 장애와 무관</text>
 <text x="590" y="210" font-size="13.5"><tspan font-weight="600" fill="#0078d4">단점</tspan>  오탐도 Case로 접수</text>
 <text x="980" y="210" font-size="13.5"><tspan font-weight="600" fill="#0078d4">적합</tspan>  가장 짧은 SLA</text>
@@ -26,7 +26,7 @@
 <rect x="30" y="255" width="8" height="150" rx="4" fill="#0e8a7d"/>
 <text x="58" y="297" font-size="22" font-weight="700" fill="#0e8a7d">2안</text><text x="58" y="325" font-size="15" font-weight="600">Agent Time limit</text>
 <rect x="200" y="275" width="230" height="66" rx="10" fill="#e6f6f4" stroke="#0e8a7d"/>
-<text x="315.0" y="303" font-size="15" font-weight="600" text-anchor="middle">Sev A 판정</text><text x="315.0" y="325" font-size="13" fill="#4a5a6a" text-anchor="middle">규칙 2종 이상</text>
+<text x="315.0" y="303" font-size="15" font-weight="600" text-anchor="middle">Sev A 판정</text><text x="315.0" y="325" font-size="13" fill="#4a5a6a" text-anchor="middle">A 한도 또는 2종</text>
 <path d="M434 308H460" stroke="#5b6b7c" stroke-width="1.6" marker-end="url(#a)"/>
 <rect x="466" y="275" width="230" height="66" rx="10" fill="#e6f6f4" stroke="#0e8a7d"/>
 <text x="581.0" y="303" font-size="15" font-weight="600" text-anchor="middle">SRE Agent 확인</text><text x="581.0" y="325" font-size="13" fill="#4a5a6a" text-anchor="middle">Time limit 5분</text>

@@ -12,18 +12,23 @@
     "correlateSec": { "type": "Int", "defaultValue": 90 },
     "sreThreadsUrl": { "type": "String", "defaultValue": "" }
   },
-  "triggers": {
-    "manual": { "type": "Request", "kind": "Http", "inputs": { "schema": { "type": "object" } } }
-  },
+  "triggers": { "manual": { "type": "Request", "kind": "Http", "inputs": { "schema": { "type": "object" } } } },
   "actions": {
-    "Essentials": { "type": "Compose", "inputs": "@triggerBody()?['data']?['essentials']", "runAfter": {} },
+    "Essentials": {
+      "type": "Compose",
+      "description": "Common alert schema: rule, alert ID, monitorCondition (Fired or Resolved) and firedDateTime.",
+      "inputs": "@triggerBody()?['data']?['essentials']",
+      "runAfter": {}
+    },
     "Signal": {
       "type": "Compose",
+      "description": "Look the rule up in the signal map: region, evidence group, Foundry account. Unknown rules map to {} and are ignored.",
       "inputs": "@coalesce(parameters('signals')?[last(split(coalesce(outputs('Essentials')?['alertRule'], 'none'), '/'))], json('{}'))",
       "runAfter": { "Essentials": ["Succeeded"] }
     },
     "Own_guid": {
       "type": "Compose",
+      "description": "This alert's GUID, matched against the GALAXY_VERDICT_V1 line of the SRE Agent.",
       "inputs": "@toLower(last(split(coalesce(outputs('Essentials')?['alertId'], ''), '/')))",
       "runAfter": { "Signal": ["Succeeded"] }
     },
@@ -39,21 +44,25 @@
     },
     "Init_guids": {
       "type": "InitializeVariable",
+      "description": "GUIDs of every alert correlated with this one. A verdict for any of them can open the case.",
       "inputs": { "variables": [{ "name": "guids", "type": "string", "value": "@{outputs('Own_guid')}" }] },
       "runAfter": { "Init_verdict": ["Succeeded"] }
     },
     "Is_case_signal": {
       "type": "If",
-      "expression": "@and(equals(outputs('Essentials')?['monitorCondition'], 'Fired'), contains(createArray('probe', 'reach', 'platform', 'latency'), coalesce(outputs('Signal')?['group'], '')))",
+      "description": "Fired alerts of a case group take the case path. Everything else, including resolved alerts, goes to the else branch.",
+      "expression": "@and(equals(outputs('Essentials')?['monitorCondition'], 'Fired'), contains(createArray('probe', 'reach', 'platform', 'latency', 'latencyCrit', 'quota', 'quotaCrit'), coalesce(outputs('Signal')?['group'], '')))",
       "actions": {
         "Correlate_until": { "type": "Compose", "inputs": "@addSeconds(utcNow(), parameters('correlateSec'))", "runAfter": {} },
         "Correlate": {
           "type": "Until",
+          "description": "For correlateSec (90 s), re-read every alert still firing in the region and recompute Sev, so near-simultaneous alerts of one incident are judged together. Stops early at Sev A.",
           "expression": "@or(equals(variables('sev'), 'A'), greaterOrEquals(ticks(utcNow()), ticks(outputs('Correlate_until'))))",
           "limit": { "count": 40, "timeout": "PT10M" },
           "actions": {
             "List_alerts": {
               "type": "Http",
+              "description": "Alerts still firing in the resource group, however long ago they started.",
               "inputs": {
                 "method": "GET",
                 "uri": "@parameters('alertsScope')",
@@ -74,10 +83,7 @@
             },
             "Alert_groups": {
               "type": "Select",
-              "inputs": {
-                "from": "@body('Same_region')",
-                "select": "@parameters('signals')?[last(split(item()?['properties']?['essentials']?['alertRule'], '/'))]?['group']"
-              },
+              "inputs": { "from": "@body('Same_region')", "select": "@parameters('signals')?[last(split(item()?['properties']?['essentials']?['alertRule'], '/'))]?['group']" },
               "runAfter": { "Same_region": ["Succeeded"] }
             },
             "Alert_guids": {
@@ -100,9 +106,10 @@
               "type": "SetVariable",
               "inputs": {
                 "name": "sev",
-                "value": "@{if(greaterOrEquals(length(intersection(outputs('Evidence'), createArray('probe', 'reach', 'platform'))), 2), 'A', if(or(contains(outputs('Evidence'), 'platform'), contains(outputs('Evidence'), 'latency')), 'B', 'NONE'))}"
+                "value": "@{if(or(contains(outputs('Evidence'), 'latencyCrit'), contains(outputs('Evidence'), 'quotaCrit'), greaterOrEquals(length(intersection(union(outputs('Evidence'), if(contains(outputs('Evidence'), 'latencyCrit'), createArray('latency'), json('[]')), if(contains(outputs('Evidence'), 'quotaCrit'), createArray('quota'), json('[]'))), createArray('probe', 'reach', 'platform', 'latency', 'quota'))), 2)), 'A', if(greaterOrEquals(length(intersection(outputs('Evidence'), createArray('platform', 'latency', 'latencyCrit', 'quota', 'quotaCrit'))), 1), 'B', 'NONE'))}"
               },
-              "runAfter": { "Evidence": ["Succeeded"], "Set_guids": ["Succeeded"] }
+              "runAfter": { "Evidence": ["Succeeded"], "Set_guids": ["Succeeded"] },
+              "description": "Sev A: a Sev A limit (latencyCrit, quotaCrit), or two different signals among probe, reach, platform, latency and 429. Sev B: platform, latency or 429 alone. Probe or reach alone: no case."
             },
             "Not_yet_A": {
               "type": "If",
@@ -116,6 +123,7 @@
         },
         "Classified": {
           "type": "Compose",
+          "description": "Rule decision before any agent advice, kept in the run history.",
           "inputs": {
             "option": "@parameters('option')",
             "sev": "@variables('sev')",
@@ -128,16 +136,22 @@
         },
         "Needs_handling": {
           "type": "If",
-          "description": "Option 3 also waits for the agent on signals the rules would ignore.",
+          "description": "Sev A or B by the rules (option 3 also waits for the agent on signals the rules would ignore).",
           "expression": "@or(not(equals(variables('sev'), 'NONE')), equals(parameters('option'), 3))",
           "actions": {
-            "Fast_path": { "type": "Compose", "inputs": "@and(equals(parameters('option'), 1), equals(variables('sev'), 'A'))", "runAfter": {} },
+            "Fast_path": {
+              "type": "Compose",
+              "description": "Option 1 and Sev A: open the case now and use the agent's verdict only afterwards.",
+              "inputs": "@and(equals(parameters('option'), 1), equals(variables('sev'), 'A'))",
+              "runAfter": {}
+            },
             "Open_first": {
               "type": "If",
               "expression": "@equals(outputs('Fast_path'), true)",
               "actions": {
                 "Open_fast_case": {
                   "type": "Workflow",
+                  "description": "Option 1: open the Sev A case at once.",
                   "inputs": {
                     "host": { "workflow": { "id": "__TICKET_WORKFLOW_ID__" }, "triggerName": "manual" },
                     "body": {
@@ -164,11 +178,13 @@
             },
             "Wait_for_agent": {
               "type": "Until",
+              "description": "Poll the SRE Agent threads every 10 s until a verdict for this incident or the deadline. insufficient_evidence counts as no verdict.",
               "expression": "@not(equals(variables('verdict'), 'waiting'))",
               "limit": { "count": 400, "timeout": "PT1H" },
               "actions": {
                 "Threads": {
                   "type": "Http",
+                  "description": "SRE Agent threads (data-plane API, managed identity). Failures count as no verdict yet.",
                   "inputs": {
                     "method": "GET",
                     "uri": "@if(empty(parameters('sreThreadsUrl')), 'https://agent.invalid/', parameters('sreThreadsUrl'))",
@@ -182,6 +198,7 @@
                 },
                 "Finished": {
                   "type": "Query",
+                  "description": "Completed agent answers that carry exactly one GALAXY_VERDICT_V1 line.",
                   "inputs": {
                     "from": "@if(equals(actions('Threads')?['status'], 'Succeeded'), coalesce(body('Threads')?['value'], json('[]')), json('[]'))",
                     "where": "@and(equals(item()?['source'], 'Incident'), equals(item()?['lastMessage']?['author']?['role'], 'SREAgent'), equals(item()?['lastMessage']?['isComplete'], true), equals(length(split(coalesce(item()?['lastMessage']?['text'], ''), 'GALAXY_VERDICT_V1:')), 2))"
@@ -191,17 +208,23 @@
                 },
                 "Tails": {
                   "type": "Select",
+                  "description": "Split the compact JSON after the marker on double quotes: [_, alertGuid, _, <guid>, _, recommendation, _, <value>, _].",
                   "inputs": { "from": "@body('Finished')", "select": "@split(last(split(item()?['lastMessage']?['text'], 'GALAXY_VERDICT_V1:')), '\"')" },
                   "runAfter": { "Finished": ["Succeeded"] }
                 },
                 "Well_formed": {
                   "type": "Query",
+                  "description": "Exactly two string keys in the expected order; anything else is ignored.",
                   "inputs": { "from": "@body('Tails')", "where": "@equals(length(item()), 9)" },
                   "runAfter": { "Tails": ["Succeeded"] }
                 },
                 "For_this_incident": {
                   "type": "Query",
-                  "inputs": { "from": "@body('Well_formed')", "where": "@and(equals(item()[1], 'alertGuid'), equals(length(item()[3]), 36), contains(variables('guids'), toLower(item()[3])))" },
+                  "description": "Only verdicts whose GUID belongs to this incident's alerts.",
+                  "inputs": {
+                    "from": "@body('Well_formed')",
+                    "where": "@and(equals(item()[1], 'alertGuid'), equals(length(item()[3]), 36), contains(variables('guids'), toLower(item()[3])))"
+                  },
                   "runAfter": { "Well_formed": ["Succeeded"] }
                 },
                 "Recommendations": {
@@ -236,6 +259,7 @@
             },
             "Recheck_alerts": {
               "type": "Http",
+              "description": "After the wait, check whether the correlated alerts still fire.",
               "inputs": {
                 "method": "GET",
                 "uri": "@parameters('alertsScope')",
@@ -265,6 +289,7 @@
               "actions": {
                 "Open_case": {
                   "type": "Workflow",
+                  "description": "Open the case decided after the wait (options 2 and 3, and Sev B in option 1).",
                   "inputs": {
                     "host": { "workflow": { "id": "__TICKET_WORKFLOW_ID__" }, "triggerName": "manual" },
                     "body": {
@@ -283,8 +308,36 @@
               "else": { "actions": {} },
               "runAfter": { "Final": ["Succeeded"] }
             },
+            "Adjust_fast_case": {
+              "type": "If",
+              "description": "Option 1 opened the case before the agent answered. Its verdict now lowers the case to B, asks for a closure review, or re-raises a lowered case to A.",
+              "expression": "@and(outputs('Fast_path'), contains(createArray('open', 'downgrade', 'no_case'), variables('verdict')))",
+              "actions": {
+                "Adjust_case": {
+                  "type": "Workflow",
+                  "description": "Apply the agent's verdict to the case option 1 already opened: lower to B, ask for a closure review, or keep A.",
+                  "inputs": {
+                    "host": { "workflow": { "id": "__TICKET_WORKFLOW_ID__" }, "triggerName": "manual" },
+                    "body": {
+                      "sev": "@{if(equals(variables('verdict'), 'downgrade'), 'B', 'A')}",
+                      "region": "@outputs('Signal')?['region']",
+                      "reason": "@{concat('agent_', variables('verdict'))}",
+                      "firedAt": "@outputs('Essentials')?['firedDateTime']",
+                      "alertId": "@outputs('Essentials')?['alertId']",
+                      "resourceId": "@outputs('Signal')?['resourceId']",
+                      "summary": "@{concat('Azure SRE Agent verdict after the case opened: ', variables('verdict'), '. Signals: ', join(outputs('Evidence'), ', '), '. Alert ', outputs('Own_guid'), '.')}",
+                      "action": "@{if(equals(variables('verdict'), 'downgrade'), 'downgrade', if(equals(variables('verdict'), 'no_case'), 'review', 'open'))}"
+                    }
+                  },
+                  "runAfter": {}
+                }
+              },
+              "else": { "actions": {} },
+              "runAfter": { "Open_after_wait": ["Succeeded"] }
+            },
             "Result": {
               "type": "Compose",
+              "description": "Summary of the run: rule Sev, evidence, verdict, final decision and what the Ticket workflow did.",
               "inputs": {
                 "option": "@parameters('option')",
                 "ruleSev": "@variables('sev')",
@@ -294,16 +347,59 @@
                 "caseOutcome": "@coalesce(body('Open_fast_case')?['outcome'], body('Open_case')?['outcome'], 'none')",
                 "followUp": "@if(outputs('Fast_path'), if(equals(variables('verdict'), 'no_case'), 'review_closure', if(equals(variables('verdict'), 'downgrade'), 'review_downgrade', if(equals(variables('verdict'), 'open'), 'retain_case', 'no_timely_advice'))), 'n/a')",
                 "firedAt": "@outputs('Essentials')?['firedDateTime']",
-                "finishedAt": "@utcNow()"
+                "finishedAt": "@utcNow()",
+                "followUpOutcome": "@coalesce(body('Adjust_case')?['outcome'], 'none')"
               },
-              "runAfter": { "Open_after_wait": ["Succeeded"] }
+              "runAfter": { "Adjust_fast_case": ["Succeeded"] }
             }
           },
           "else": { "actions": {} },
           "runAfter": { "Classified": ["Succeeded"] }
         }
       },
-      "else": { "actions": {} },
+      "else": {
+        "actions": {
+          "Is_resolved": {
+            "type": "If",
+            "description": "Azure SRE Agent folds a new firing of a rule into the thread of its last alert when that alert only resolved, and does not investigate again. Closing the resolved alert makes the next firing a fresh investigation with its own verdict.",
+            "expression": { "and": [{ "equals": ["@outputs('Essentials')?['monitorCondition']", "Resolved"] }] },
+            "actions": {
+              "Close_resolved_alert": {
+                "type": "Http",
+                "inputs": {
+                  "method": "POST",
+                  "uri": "@{replace(parameters('alertsScope'), '/providers/Microsoft.AlertsManagement/alerts', concat('/resourceGroups/', parameters('groupName'), '/providers/Microsoft.AlertsManagement/alerts'))}/@{last(split(outputs('Essentials')?['alertId'], '/'))}/changestate",
+                  "queries": { "api-version": "2019-05-05-preview", "newState": "Closed" },
+                  "body": { "comments": "Closed by Case Opener after the alert resolved, so that the next firing gets a fresh Azure SRE Agent investigation." },
+                  "retryPolicy": { "type": "fixed", "count": 2, "interval": "PT10S" },
+                  "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
+                },
+                "runAfter": {},
+                "description": "Resource-group path, so that Monitoring Contributor on the group is enough; the subscription path needs the role on the whole subscription."
+              },
+              "Close_check": {
+                "type": "If",
+                "description": "304: the alert was already closed, which is fine.",
+                "expression": { "and": [{ "not": { "equals": ["@outputs('Close_resolved_alert')?['statusCode']", 304] } }] },
+                "actions": {
+                  "Close_failed": {
+                    "type": "Terminate",
+                    "inputs": {
+                      "runStatus": "Failed",
+                      "runError": { "code": "AlertNotClosed", "message": "@{coalesce(body('Close_resolved_alert')?['error']?['message'], 'changestate failed')}" }
+                    },
+                    "runAfter": {}
+                  }
+                },
+                "else": { "actions": {} },
+                "runAfter": { "Close_resolved_alert": ["Failed", "TimedOut"] }
+              }
+            },
+            "else": { "actions": {} },
+            "runAfter": {}
+          }
+        }
+      },
       "runAfter": { "Init_guids": ["Succeeded"] }
     }
   },

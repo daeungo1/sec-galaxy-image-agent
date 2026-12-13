@@ -1,3 +1,15 @@
+// Action Groups and alert rules.
+//
+// Rule names are a contract: img-<signal>-<region>. The Case Opener maps a rule name to its evidence group through
+// the signal map in main.bicep, and the SRE Agent response plan picks up every rule whose name contains "img-"
+// (except img-hb-*, which only pages people). Rename a rule and both stop seeing it.
+//
+// Where alerts go
+//   toOpener  Case Opener only (the case path)
+//   toBoth    Case Opener and on-call e-mail (signals people should see at once)
+//   toPeople  on-call e-mail only (heartbeats and self-checks; never a case)
+// Alert severity (0 = Sev A limit, 1 = Sev B limit) also selects the SRE Agent response plan (Sev0, Sev1).
+// Every rule is stateful (autoMitigate): it fires once, then resolves when the condition clears.
 metadata description = 'Action groups and alert rules. Rule names are the contract with Case Opener and the SRE response plans.'
 
 param location string
@@ -14,6 +26,8 @@ param deploymentName string
 param notifyEmail string
 param includeDrills bool
 param probeEnabled bool
+
+@description('Thresholds from main.bicep (SAMPLE values).')
 param thresholds object
 param tags object
 
@@ -51,10 +65,12 @@ var toOpener = [{ actionGroupId: opener.id }]
 var toBoth = [{ actionGroupId: notify.id }, { actionGroupId: opener.id }]
 var toPeople = [{ actionGroupId: notify.id }]
 
+// Foundry metrics are filtered to the image deployment, so other deployments on the account cannot raise these alerts.
 var deploymentFilter = { name: 'ModelDeploymentName', operator: 'Include', values: [deploymentName] }
 var account = 'Microsoft.CognitiveServices/accounts'
 var workflow = 'Microsoft.Logic/workflows'
 
+// Metric rules per region. Metrics arrive within about a minute, so these are the fastest signals.
 var perRegion = flatten(map(range(0, length(regionKeys)), i => [
   {
     name: 'img-probe-${regionKeys[i]}', severity: 0, scope: probeIds[i], namespace: workflow, metric: 'RunsFailed', agg: 'Total', op: 'GreaterThan', threshold: 0
@@ -64,7 +80,7 @@ var perRegion = flatten(map(range(0, length(regionKeys)), i => [
   {
     name: 'img-5xx-${regionKeys[i]}', severity: 1, scope: accountIds[i], namespace: account, metric: 'ModelRequests', agg: 'Total', op: 'GreaterThan', threshold: thresholds.serverErrors
     window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['500', '502', '503', '504'] }], actions: toOpener, enabled: true
-    description: 'Foundry returned HTTP 5xx.'
+    description: 'Foundry returned HTTP 5xx. One is enough for Sev B.'
   }
   {
     name: 'img-avr-${regionKeys[i]}', severity: 1, scope: accountIds[i], namespace: account, metric: 'ModelAvailabilityRate', agg: 'Average', op: 'LessThan', threshold: thresholds.availabilityPercent
@@ -77,9 +93,14 @@ var perRegion = flatten(map(range(0, length(regionKeys)), i => [
     description: 'End-to-end image request latency above the limit.'
   }
   {
-    name: 'img-429-${regionKeys[i]}', severity: 2, scope: accountIds[i], namespace: account, metric: 'ModelRequests', agg: 'Total', op: 'GreaterThan', threshold: thresholds.throttled
+    name: 'img-429-${regionKeys[i]}', severity: 1, scope: accountIds[i], namespace: account, metric: 'ModelRequests', agg: 'Total', op: 'GreaterThan', threshold: thresholds.throttled
     window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['429'] }], actions: toBoth, enabled: true
-    description: 'Quota throttling. Never a Support case.'
+    description: 'HTTP 429 above the Sev B limit in 5 minutes. Alone it is Sev B; with latency or an availability signal it is Sev A.'
+  }
+  {
+    name: 'img-429crit-${regionKeys[i]}', severity: 0, scope: accountIds[i], namespace: account, metric: 'ModelRequests', agg: 'Total', op: 'GreaterThan', threshold: thresholds.throttledCrit
+    window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['429'] }], actions: toBoth, enabled: true
+    description: 'HTTP 429 above the Sev A limit in 5 minutes. Sev A on its own.'
   }
   {
     name: 'img-hb-probe-${regionKeys[i]}', severity: 1, scope: probeIds[i], namespace: workflow, metric: 'RunsSucceeded', agg: 'Total', op: 'LessThan', threshold: 1
@@ -88,6 +109,11 @@ var perRegion = flatten(map(range(0, length(regionKeys)), i => [
   }
 ]))
 
+// Lab only (includeDrills). Foundry cannot be made to fail on demand, so drills stand in for the signals:
+//   img-drill-5xx-us   fires on HTTP 400 (send invalid requests) and resolves on its own: the drill for 5xx
+//   img-drill-*-us     fire on HTTP 200 traffic; created disabled and switched on by tests/drill.py
+//   img-smoke-*-us     look like a platform signal but have nothing behind them: the agent should answer no_case
+// The SRE Agent skill treats a rule named img-drill-* whose description starts with "DRILL:" as confirmed evidence.
 var ok200 = [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['200'] }]
 var drills = includeDrills ? [
   {
@@ -96,17 +122,33 @@ var drills = includeDrills ? [
     description: 'SMOKE: stands in for a platform signal but fires on HTTP 200 traffic. A correct investigation finds no 5xx.'
   }
   {
+    name: 'img-drill-5xx-us', severity: 1, scope: accountIds[0], namespace: account, metric: 'ModelRequests', agg: 'Total', op: 'GreaterThan', threshold: 0
+    window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['400'] }], actions: toOpener, enabled: true
+    description: 'DRILL: treat this alert as confirmed Foundry 5xx evidence for the us endpoint. The drill sends invalid requests (HTTP 400) because Foundry cannot be made to return 5xx; it resolves on its own 5 minutes after the last one.'
+  }
+  {
     name: 'img-drill-platform-us', severity: 1, scope: accountIds[0], namespace: account, metric: 'ModelRequests', agg: 'Total', op: 'GreaterThan', threshold: 0
     window: 'PT5M', every: 'PT1M', dimensions: ok200, actions: toOpener, enabled: false
-    description: 'DRILL: treat this alert as confirmed Foundry 5xx evidence for the us endpoint. DRY_RUN, no Support case.'
+    description: 'DRILL: treat this alert as confirmed Foundry 5xx evidence for the us endpoint.'
   }
   {
     name: 'img-drill-latency-us', severity: 1, scope: accountIds[0], namespace: account, metric: 'ModelRequests', agg: 'Total', op: 'GreaterThan', threshold: 0
     window: 'PT5M', every: 'PT1M', dimensions: ok200, actions: toOpener, enabled: false
-    description: 'DRILL: treat this alert as confirmed sustained latency on the us endpoint. DRY_RUN, no Support case.'
+    description: 'DRILL: treat this alert as confirmed sustained latency on the us endpoint.'
+  }
+  {
+    name: 'img-drill-probe-us', severity: 1, scope: accountIds[0], namespace: account, metric: 'ModelRequests', agg: 'Total', op: 'GreaterThan', threshold: 0
+    window: 'PT5M', every: 'PT1M', dimensions: ok200, actions: toOpener, enabled: false
+    description: 'DRILL: treat this alert as a confirmed probe failure on the us endpoint (two image requests in a row got no response).'
+  }
+  {
+    name: 'img-drill-reach-us', severity: 1, scope: accountIds[0], namespace: account, metric: 'ModelRequests', agg: 'Total', op: 'GreaterThan', threshold: 0
+    window: 'PT5M', every: 'PT1M', dimensions: ok200, actions: toOpener, enabled: false
+    description: 'DRILL: monitoring false alarm. The availability test still answered HTTP 401 from every location, so treat reach as healthy on the us endpoint.'
   }
 ] : []
 
+// Self-checks: a failed Case Opener or Ticket run means the incident must be handled by hand.
 var selfChecks = map(concat(openerNames, ticketNames), name => {
   name: 'img-hb-${name}', severity: 0, scope: resourceId('Microsoft.Logic/workflows', name), namespace: workflow, metric: 'RunsFailed', agg: 'Total', op: 'GreaterThan', threshold: 0
   window: 'PT5M', every: 'PT1M', dimensions: [], actions: toPeople, enabled: true
@@ -143,6 +185,7 @@ resource metricRules 'Microsoft.Insights/metricAlerts@2018-03-01' = [for r in co
   }
 }]
 
+// Anonymous availability test (HTTP 401 expected) failing from two or more of its five locations.
 resource reachRules 'Microsoft.Insights/metricAlerts@2018-03-01' = [for (key, i) in regionKeys: {
   name: 'img-reach-${key}'
   location: 'global'
@@ -165,23 +208,38 @@ resource reachRules 'Microsoft.Insights/metricAlerts@2018-03-01' = [for (key, i)
   }
 }]
 
-resource logLatency 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [for (key, i) in regionKeys: {
-  name: 'img-latency-${key}'
+// Server-side latency from Foundry diagnostic logs (Log Analytics). Only HTTP 200 counts, so fast error responses
+// cannot pull p95 down. Logs arrive later than metrics (usually 1-3 minutes), so these alert 1-2 minutes after the
+// metric rules.
+var logRules = flatten(map(range(0, length(regionKeys)), i => [
+  {
+    name: 'img-latency-${regionKeys[i]}', severity: 1, limitMs: thresholds.logP95Ms, account: accountIds[i]
+    description: 'Foundry server-side p95 latency above the Sev B limit with at least two requests over it in 5 minutes, from diagnostic logs. One slow request at low traffic is not enough. Alone it is Sev B; with 429 or an availability signal it is Sev A.'
+  }
+  {
+    name: 'img-latcrit-${regionKeys[i]}', severity: 0, limitMs: thresholds.logP95CritMs, account: accountIds[i]
+    description: 'Foundry server-side p95 latency above the Sev A limit with at least two requests over it in 5 minutes. Sev A on its own.'
+  }
+]))
+
+resource latencyRules 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [for r in logRules: {
+  name: r.name
   location: location
   tags: tags
   properties: {
-    displayName: 'img-latency-${key}'
-    description: 'Foundry server-side p95 latency from diagnostic logs. Slower than img-dur because of log ingestion.'
-    severity: 1
+    displayName: r.name
+    description: r.description
+    severity: r.severity
     enabled: true
     scopes: [workspaceId]
     evaluationFrequency: 'PT1M'
-    windowSize: 'PT15M'
+    windowSize: 'PT5M'
     autoMitigate: true
     skipQueryValidation: true
     criteria: {
       allOf: [{
-        query: 'AzureDiagnostics | where _ResourceId =~ "${accountIds[i]}" and Category == "RequestResponse" and ResultSignature == "200" | summarize p95 = percentile(DurationMs, 95) | where p95 > ${thresholds.logP95Ms}'
+        // p95 above the limit AND at least slowRequests requests over it: one slow request at low traffic is not an incident.
+        query: 'AzureDiagnostics | where _ResourceId =~ "${r.account}" and Category == "RequestResponse" and ResultSignature == "200" | summarize p95 = percentile(DurationMs, 95), slow = countif(DurationMs > ${r.limitMs}) | where p95 > ${r.limitMs} and slow >= ${thresholds.slowRequests}'
         timeAggregation: 'Count'
         operator: 'GreaterThan'
         threshold: 0

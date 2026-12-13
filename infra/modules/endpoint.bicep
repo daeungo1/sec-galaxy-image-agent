@@ -1,12 +1,26 @@
+// One Foundry endpoint and the signals around it: diagnostic logs, authenticated probe, anonymous availability test.
+//
+// Two ways to use it
+//   Production  existingAccountId names the customer's Foundry account (any resource group or subscription).
+//               Nothing on the account changes except a diagnostic setting and the probe's role (account-access.bicep).
+//               The model deployment stays the customer's.
+//   Lab         existingAccountId is empty: a new account and model deployment are created in this resource group.
 metadata description = 'One Foundry endpoint with its diagnostic logs, authenticated probe and anonymous reachability test.'
 
 param key string
 param location string
+@description('Region of the probe. A different region, so that a regional outage cannot silence its own probe.')
 param probeFrom string
+@description('Resource ID of an existing Foundry account. Empty creates accountName in this resource group.')
+param existingAccountId string = ''
+@description('Custom subdomain of an existing account, when it differs from the account name.')
+param existingSubdomain string = ''
+@description('Name of the account to create (lab). Ignored with existingAccountId.')
 param accountName string
 param modelName string
 param modelVersion string
 param capacity int
+@description('Model deployment that the app calls. Metric rules and the probe use it.')
 param deploymentName string
 param workspaceId string
 param appInsightsId string
@@ -16,9 +30,14 @@ param probeIntervalMinutes int
 param probeBroken bool
 param tags object
 
-var openAiUser = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd')
+var useExisting = !empty(existingAccountId)
+var name = useExisting ? last(split(existingAccountId, '/')) : accountName
+var accountId = useExisting ? existingAccountId : account.id
+var host = useExisting && !empty(existingSubdomain) ? existingSubdomain : name
+var endpoint = 'https://${host}.openai.azure.com/'
 
-resource account 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
+// Lab only: a new account with keys off (callers and the probe use Entra ID) and the image model.
+resource account 'Microsoft.CognitiveServices/accounts@2025-06-01' = if (!useExisting) {
   name: accountName
   location: location
   tags: tags
@@ -32,7 +51,7 @@ resource account 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
   }
 }
 
-resource model 'Microsoft.CognitiveServices/accounts/deployments@2025-06-01' = {
+resource model 'Microsoft.CognitiveServices/accounts/deployments@2025-06-01' = if (!useExisting) {
   parent: account
   name: deploymentName
   sku: { name: 'GlobalStandard', capacity: capacity }
@@ -42,18 +61,7 @@ resource model 'Microsoft.CognitiveServices/accounts/deployments@2025-06-01' = {
   }
 }
 
-resource logs 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
-  name: 'to-law'
-  scope: account
-  properties: {
-    workspaceId: workspaceId
-    logs: [
-      { category: 'RequestResponse', enabled: true }
-      { category: 'Audit', enabled: true }
-    ]
-  }
-}
-
+// Authenticated probe: a real image request from the other region every probeIntervalMinutes (one image per run).
 resource probe 'Microsoft.Logic/workflows@2019-05-01' = {
   name: 'la-img-probe-${key}'
   location: probeFrom
@@ -63,7 +71,7 @@ resource probe 'Microsoft.Logic/workflows@2019-05-01' = {
     state: probeEnabled ? 'Enabled' : 'Disabled'
     definition: loadJsonContent('../../logicapp/probe.json')
     parameters: {
-      endpoint: { value: probeBroken ? 'https://drill.invalid/' : 'https://${accountName}.openai.azure.com/' }
+      endpoint: { value: probeBroken ? 'https://drill.invalid/' : endpoint }
       model: { value: deploymentName }
       intervalMinutes: { value: probeIntervalMinutes }
     }
@@ -71,13 +79,15 @@ resource probe 'Microsoft.Logic/workflows@2019-05-01' = {
   dependsOn: [model]
 }
 
-resource probeAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(account.id, probe.id, openAiUser)
-  scope: account
-  properties: {
-    roleDefinitionId: openAiUser
-    principalId: probe.identity.principalId
-    principalType: 'ServicePrincipal'
+// Diagnostic setting and probe role on the account, wherever the account lives.
+module access 'account-access.bicep' = {
+  name: 'access-${key}'
+  scope: resourceGroup(split(accountId, '/')[2], split(accountId, '/')[4])
+  params: {
+    accountName: name
+    workspaceId: workspaceId
+    probePrincipalId: probe.identity.principalId
+    probeId: probe.id
   }
 }
 
@@ -97,7 +107,7 @@ resource reach 'Microsoft.Insights/webtests@2022-06-15' = {
     RetryEnabled: true
     Locations: map(['us-va-ash-azr', 'us-tx-sn1-azr', 'us-il-ch1-azr', 'emea-gb-db3-azr', 'emea-nl-ams-azr'], id => { Id: id })
     Request: {
-      RequestUrl: 'https://${accountName}.openai.azure.com/openai/v1/images/generations'
+      RequestUrl: '${endpoint}openai/v1/images/generations'
       HttpVerb: 'POST'
       RequestBody: base64('{}')
       Headers: [{ key: 'Content-Type', value: 'application/json' }]
@@ -108,8 +118,8 @@ resource reach 'Microsoft.Insights/webtests@2022-06-15' = {
   dependsOn: [account]
 }
 
-output accountId string = account.id
-output accountName string = account.name
-output endpoint string = 'https://${accountName}.openai.azure.com/'
+output accountId string = accountId
+output accountName string = name
+output endpoint string = endpoint
 output probeId string = probe.id
 output webtestId string = reach.id

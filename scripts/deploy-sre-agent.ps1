@@ -1,7 +1,18 @@
 #requires -Version 7
 <#
 .SYNOPSIS
-  Creates the read-only SRE Agent, its skill, custom agent and response plans. Safe to re-run.
+  Creates or updates the Azure SRE Agent that investigates Galaxy Image alerts. Safe to re-run.
+
+.DESCRIPTION
+  - Agent in Review mode with Low access: it reads, it never changes resources or alert state.
+  - Reader, Monitoring Reader and Log Analytics Reader on this resource group only.
+  - Skill sre-agent/skills/image-incident-triage and subagent sre-agent/agents/image-incident-commander.
+    Replace them with the customer's own Agent.md and Skill.md for production; keep the verdict line format
+    (GALAXY_VERDICT_V1), which the Case Opener parses.
+  - Response plan img-case-signals: picks up Azure Monitor alerts whose name contains img- (not img-hb-*,
+    which only page people), Sev0 and Sev1.
+
+  The agent bills hourly even when idle; delete it (not stop) to stop the charge.
 #>
 param(
   [string]$ResourceGroup = 'rg-sec-galaxy-image',
@@ -20,16 +31,20 @@ if ($exists -eq '0') {
     --action-configuration '{identity:system,mode:Review,access-level:Low}' `
     --default-model '{provider:MicrosoftFoundry,name:gpt-5.4}' --grant-access-to-me admin -o none
 }
+# Read-only access to this resource group. In production, add the resource group of the customer's Foundry account.
 az sre managed-resource grant @common --identity system --scope $scope --roles Reader 'Monitoring Reader' 'Log Analytics Reader' -o none
 az sre agent update -g $ResourceGroup -n $AgentName `
   --knowledge-graph-configuration "{identity:system,managed-resources:[$scope]}" `
   --incident-management-configuration '{type:AzMonitor,connection-name:azmonitor}' -o none
 
+# Only read commands: in Review mode anything that needs approval stalls the verdict past the deadline.
 az sre skill create @common --file-path "$root/sre-agent/skills/image-incident-triage/SKILL.md" --tools RunAzCliReadCommands --overwrite true -o none
 az sre subagent create @common -n image-incident-commander --value "@$root/sre-agent/agents/image-incident-commander.json" --overwrite true -o none
 
-# Merging is off: Case Opener matches each verdict to one alert instance.
+# Merging is off and one attempt per alert: the Case Opener matches each verdict to one alert instance.
+# A repeat firing of a rule whose last alert only resolved is still folded into that alert's thread by the agent;
+# the Case Opener closes resolved alerts so that the next firing gets a fresh investigation.
 az sre response-plan create @common -n img-case-signals --platform AzMonitor --subagent image-incident-commander `
-  --title-contains img- --title-not-contains img-hb img-429 --priority Sev0 Sev1 --mode review `
+  --title-contains img- --title-not-contains img-hb --priority Sev0 Sev1 --mode review `
   --merge-enabled false --max-investigation-attempts 1 --overwrite true -o none
 Write-Host "SRE Agent $AgentName ready"

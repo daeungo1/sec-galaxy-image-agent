@@ -15,7 +15,7 @@
     "manual": {
       "type": "Request",
       "kind": "Http",
-      "correlation": { "clientTrackingId": "@{concat('case:', triggerBody()?['sev'], ':', parameters('service'), '-', formatDateTime(triggerBody()?['firedAt'], 'yyyyMMddHHmmss'))}" },
+      "correlation": { "clientTrackingId": "@{concat(if(equals(triggerBody()?['action'], 'review'), 'note:', concat('case:', triggerBody()?['sev'], ':')), parameters('service'), '-', formatDateTime(triggerBody()?['firedAt'], 'yyyyMMddHHmmss'))}" },
       "inputs": {
         "schema": {
           "type": "object",
@@ -27,7 +27,8 @@
             "firedAt": { "type": "string" },
             "alertId": { "type": "string" },
             "resourceId": { "type": "string" },
-            "summary": { "type": "string" }
+            "summary": { "type": "string" },
+            "action": { "type": "string", "enum": ["open", "downgrade", "review"] }
           }
         }
       },
@@ -52,32 +53,43 @@
     },
     "Prior_cases": {
       "type": "Select",
+      "description": "clientTrackingId of each run in the window: case:<sev>:<case name> or note:<case name>.",
       "inputs": {
         "from": "@if(equals(actions('Ledger')?['status'], 'Succeeded'), body('Ledger')?['value'], json('[]'))",
         "select": "@item()?['properties']?['correlation']?['clientTrackingId']"
       },
       "runAfter": { "Ledger": ["Succeeded", "Failed", "TimedOut"] }
     },
+    "Case_states": {
+      "type": "Query",
+      "description": "Severity history of the open case, newest first. Review notes do not change it.",
+      "inputs": { "from": "@body('Prior_cases')", "where": "@startsWith(string(item()), 'case:')" },
+      "runAfter": { "Prior_cases": ["Succeeded"] }
+    },
     "Outcome": {
       "type": "Compose",
-      "description": "A failed ledger read opens the case: a duplicate is cheaper than a missed outage.",
-      "inputs": "@if(empty(body('Prior_cases')), 'opened', if(and(equals(triggerBody()?['sev'], 'A'), not(contains(string(body('Prior_cases')), 'case:A:'))), 'escalated', 'duplicate'))",
-      "runAfter": { "Prior_cases": ["Succeeded"] }
+      "description": "open: a new case, an escalation to A, or a duplicate. downgrade and review act only on a case open in the window. A failed ledger read opens the case: a duplicate is cheaper than a missed outage.",
+      "inputs": "@if(equals(coalesce(triggerBody()?['action'], 'open'), 'open'), if(empty(body('Case_states')), 'opened', if(and(equals(triggerBody()?['sev'], 'A'), not(startsWith(first(body('Case_states')), 'case:A:'))), 'escalated', 'duplicate')), if(empty(body('Case_states')), 'nothing_to_adjust', if(equals(triggerBody()?['action'], 'review'), 'reviewed', if(startsWith(first(body('Case_states')), 'case:A:'), 'downgraded', 'duplicate'))))",
+      "runAfter": { "Case_states": ["Succeeded"] }
     },
     "Case_name": {
       "type": "Compose",
       "description": "The oldest run in the window holds the name of the open case.",
-      "inputs": "@if(equals(outputs('Outcome'), 'opened'), concat(parameters('service'), '-', formatDateTime(triggerBody()?['firedAt'], 'yyyyMMddHHmmss')), last(split(last(body('Prior_cases')), ':')))",
+      "inputs": "@if(equals(outputs('Outcome'), 'opened'), concat(parameters('service'), '-', formatDateTime(triggerBody()?['firedAt'], 'yyyyMMddHHmmss')), last(split(last(body('Case_states')), ':')))",
       "runAfter": { "Outcome": ["Succeeded"] }
     },
     "Is_duplicate": {
       "type": "If",
-      "expression": "@equals(outputs('Outcome'), 'duplicate')",
+      "description": "Duplicates end as Cancelled, so they never count as a case in the ledger.",
+      "expression": "@contains(createArray('duplicate', 'nothing_to_adjust'), outputs('Outcome'))",
       "actions": {
         "Respond_duplicate": {
           "type": "Response",
           "kind": "Http",
-          "inputs": { "statusCode": 200, "body": { "outcome": "duplicate", "caseName": "@outputs('Case_name')", "ticketCreated": false } },
+          "inputs": {
+            "statusCode": 200,
+            "body": { "outcome": "duplicate", "caseName": "@outputs('Case_name')", "ticketCreated": false }
+          },
           "operationOptions": "Asynchronous",
           "runAfter": {}
         },
@@ -92,6 +104,7 @@
     },
     "Write_case": {
       "type": "If",
+      "description": "DRY_RUN records the decision only; otherwise call the Azure Support API.",
       "expression": "@equals(parameters('dryRun'), true)",
       "actions": {
         "Record_dry_run": {
@@ -106,60 +119,210 @@
             "alertId": "@triggerBody()?['alertId']",
             "firedAt": "@triggerBody()?['firedAt']",
             "recordedAt": "@utcNow()",
-            "summary": "@triggerBody()?['summary']"
+            "summary": "@triggerBody()?['summary']",
+            "action": "@coalesce(triggerBody()?['action'], 'open')"
           },
           "runAfter": {}
         }
       },
       "else": {
         "actions": {
-          "Create_or_escalate": {
-            "type": "If",
-            "expression": "@equals(outputs('Outcome'), 'opened')",
-            "actions": {
-              "Create_support_ticket": {
-                "type": "Http",
-                "inputs": {
-                  "method": "PUT",
-                  "uri": "@{parameters('arm')}@{substring(parameters('supportScope'), 1)}/providers/Microsoft.Support/supportTickets/@{outputs('Case_name')}",
-                  "queries": { "api-version": "2024-04-01" },
-                  "body": {
-                    "properties": {
-                      "serviceId": "@parameters('support')?['serviceId']",
-                      "problemClassificationId": "@parameters('support')?['problemClassificationId']",
-                      "severity": "@if(equals(triggerBody()?['sev'], 'A'), 'critical', 'moderate')",
-                      "require24X7Response": "@equals(triggerBody()?['sev'], 'A')",
-                      "advancedDiagnosticConsent": "Yes",
-                      "title": "@{concat(if(empty(parameters('testNote')), '', '[TEST] '), '[Sev ', triggerBody()?['sev'], '] Foundry image model degradation: ', triggerBody()?['region'])}",
-                      "description": "@{concat(parameters('testNote'), if(empty(parameters('testNote')), '', ' '), coalesce(triggerBody()?['summary'], triggerBody()?['reason']))}",
-                      "problemStartTime": "@triggerBody()?['firedAt']",
-                      "contactDetails": "@parameters('support')?['contact']",
-                      "technicalTicketDetails": { "resourceId": "@triggerBody()?['resourceId']" }
-                    }
+          "Write_support": {
+            "type": "Switch",
+            "expression": "@outputs('Outcome')",
+            "cases": {
+              "Opened": {
+                "case": "opened",
+                "actions": {
+                  "Create_support_ticket": {
+                    "type": "Http",
+                    "description": "Sev A: critical with 24x7 response (needs contact.phoneNumber). Sev B: moderate.",
+                    "inputs": {
+                      "method": "PUT",
+                      "uri": "@{parameters('arm')}@{substring(parameters('supportScope'), 1)}/providers/Microsoft.Support/supportTickets/@{outputs('Case_name')}",
+                      "queries": { "api-version": "2024-04-01" },
+                      "body": {
+                        "properties": {
+                          "serviceId": "@parameters('support')?['serviceId']",
+                          "problemClassificationId": "@parameters('support')?['problemClassificationId']",
+                          "severity": "@if(equals(triggerBody()?['sev'], 'A'), 'critical', 'moderate')",
+                          "require24X7Response": "@equals(triggerBody()?['sev'], 'A')",
+                          "advancedDiagnosticConsent": "Yes",
+                          "title": "@{concat(if(empty(parameters('testNote')), '', '[TEST] '), '[Sev ', triggerBody()?['sev'], '] Foundry image model degradation: ', triggerBody()?['region'])}",
+                          "description": "@{concat(parameters('testNote'), if(empty(parameters('testNote')), '', ' '), coalesce(triggerBody()?['summary'], triggerBody()?['reason']))}",
+                          "problemStartTime": "@triggerBody()?['firedAt']",
+                          "contactDetails": "@parameters('support')?['contact']",
+                          "technicalTicketDetails": { "resourceId": "@triggerBody()?['resourceId']" }
+                        }
+                      },
+                      "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
+                    },
+                    "runtimeConfiguration": { "secureData": { "properties": ["inputs", "outputs"] } },
+                    "runAfter": {}
                   },
-                  "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
-                },
-                "runtimeConfiguration": { "secureData": { "properties": ["inputs", "outputs"] } },
-                "runAfter": {}
-              }
-            },
-            "else": {
-              "actions": {
-                "Raise_severity": {
-                  "type": "Http",
-                  "description": "Azure rejects this once an engineer owns the ticket; the failed run then pages on-call.",
-                  "inputs": {
-                    "method": "PATCH",
-                    "uri": "@{parameters('arm')}@{substring(parameters('supportScope'), 1)}/providers/Microsoft.Support/supportTickets/@{outputs('Case_name')}",
-                    "queries": { "api-version": "2024-04-01" },
-                    "body": { "severity": "critical" },
-                    "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
+                  "Find_ticket": {
+                    "type": "Until",
+                    "description": "Ticket creation is asynchronous: a slow create can report NotFound, and a retry then reports ResourceNameExists, although the ticket exists. Look it up before treating the create as failed.",
+                    "expression": "@or(equals(outputs('Get_ticket')?['statusCode'], 200), and(equals(outputs('Create_support_ticket')?['statusCode'], 400), not(equals(body('Create_support_ticket')?['error']?['code'], 'ResourceNameExists'))))",
+                    "limit": { "count": 6, "timeout": "PT2M" },
+                    "actions": {
+                      "Get_ticket": {
+                        "type": "Http",
+                        "inputs": {
+                          "method": "GET",
+                          "uri": "@{parameters('arm')}@{substring(parameters('supportScope'), 1)}/providers/Microsoft.Support/supportTickets/@{outputs('Case_name')}",
+                          "queries": { "api-version": "2024-04-01" },
+                          "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
+                        },
+                        "runAfter": {}
+                      },
+                      "Pause": {
+                        "type": "Wait",
+                        "inputs": { "interval": { "count": 10, "unit": "Second" } },
+                        "runAfter": { "Get_ticket": ["Succeeded", "Failed"] }
+                      }
+                    },
+                    "runAfter": { "Create_support_ticket": ["Failed", "TimedOut"] }
                   },
-                  "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } },
-                  "runAfter": {}
+                  "Ticket_missing": {
+                    "type": "If",
+                    "description": "Still no case after the lookup: file a rejected Sev A as moderate, fail anything else.",
+                    "expression": { "and": [{ "not": { "equals": ["@outputs('Get_ticket')?['statusCode']", 200] } }] },
+                    "actions": {
+                      "Critical_rejected": {
+                        "type": "If",
+                        "description": "A rejected critical ticket must not leave the incident without a case: file it as moderate and say why. The failed critical call stays in the run history.",
+                        "expression": { "and": [{ "equals": ["@triggerBody()?['sev']", "A"] }] },
+                        "actions": {
+                          "Create_fallback_ticket": {
+                            "type": "Http",
+                            "inputs": {
+                              "method": "PUT",
+                              "uri": "@{parameters('arm')}@{substring(parameters('supportScope'), 1)}/providers/Microsoft.Support/supportTickets/@{outputs('Case_name')}",
+                              "queries": { "api-version": "2024-04-01" },
+                              "body": {
+                                "properties": {
+                                  "serviceId": "@parameters('support')?['serviceId']",
+                                  "problemClassificationId": "@parameters('support')?['problemClassificationId']",
+                                  "severity": "moderate",
+                                  "require24X7Response": false,
+                                  "advancedDiagnosticConsent": "Yes",
+                                  "title": "@{concat(if(empty(parameters('testNote')), '', '[TEST] '), '[Sev A, filed as B] Foundry image model degradation: ', triggerBody()?['region'])}",
+                                  "description": "@{concat(parameters('testNote'), if(empty(parameters('testNote')), '', ' '), 'Automated triage rated this Sev A, but the critical ticket was rejected (', coalesce(body('Create_support_ticket')?['error']?['details']?[0]?['message'], body('Create_support_ticket')?['error']?['message'], 'unknown error'), '). Filed as moderate so that a case exists; please treat it as Sev A. ', coalesce(triggerBody()?['summary'], triggerBody()?['reason']))}",
+                                  "problemStartTime": "@triggerBody()?['firedAt']",
+                                  "contactDetails": "@parameters('support')?['contact']",
+                                  "technicalTicketDetails": { "resourceId": "@triggerBody()?['resourceId']" }
+                                }
+                              },
+                              "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
+                            },
+                            "runtimeConfiguration": { "secureData": { "properties": ["inputs", "outputs"] } },
+                            "runAfter": {}
+                          }
+                        },
+                        "else": {
+                          "actions": {
+                            "Create_failed": {
+                              "type": "Terminate",
+                              "inputs": {
+                                "runStatus": "Failed",
+                                "runError": {
+                                  "code": "SupportTicketRejected",
+                                  "message": "@{coalesce(body('Create_support_ticket')?['error']?['message'], 'Support API rejected the ticket')}"
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "runAfter": {}
+                      }
+                    },
+                    "else": { "actions": {} },
+                    "runAfter": { "Find_ticket": ["Succeeded", "Failed", "TimedOut"] }
+                  }
+                }
+              },
+              "Escalated": {
+                "case": "escalated",
+                "actions": {
+                  "Raise_severity": {
+                    "type": "Http",
+                    "description": "Azure rejects this once an engineer owns the ticket; the failed run then pages on-call.",
+                    "inputs": {
+                      "method": "PATCH",
+                      "uri": "@{parameters('arm')}@{substring(parameters('supportScope'), 1)}/providers/Microsoft.Support/supportTickets/@{outputs('Case_name')}",
+                      "queries": { "api-version": "2024-04-01" },
+                      "body": { "severity": "critical" },
+                      "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
+                    },
+                    "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } },
+                    "runAfter": {}
+                  }
+                }
+              },
+              "Downgraded": {
+                "case": "downgraded",
+                "actions": {
+                  "Lower_severity": {
+                    "type": "Http",
+                    "description": "Option 1: the case opened as A at once; the agent found a partial impact (downgrade), so it continues as B.",
+                    "inputs": {
+                      "method": "PATCH",
+                      "uri": "@{parameters('arm')}@{substring(parameters('supportScope'), 1)}/providers/Microsoft.Support/supportTickets/@{outputs('Case_name')}",
+                      "queries": { "api-version": "2024-04-01" },
+                      "body": { "severity": "moderate" },
+                      "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
+                    },
+                    "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } },
+                    "runAfter": {}
+                  },
+                  "Note_downgrade": {
+                    "type": "Http",
+                    "description": "Tell the support engineer why the severity was lowered.",
+                    "inputs": {
+                      "method": "PUT",
+                      "uri": "@{parameters('arm')}@{substring(parameters('supportScope'), 1)}/providers/Microsoft.Support/supportTickets/@{outputs('Case_name')}/communications/@{concat('galaxy-', formatDateTime(utcNow(), 'yyyyMMddHHmmss'))}",
+                      "queries": { "api-version": "2024-04-01" },
+                      "body": {
+                        "properties": {
+                          "sender": "@parameters('support')?['contact']?['primaryEmailAddress']",
+                          "subject": "Automated triage: severity lowered to B",
+                          "body": "@{concat(parameters('testNote'), if(empty(parameters('testNote')), '', ' '), coalesce(triggerBody()?['summary'], triggerBody()?['reason']))}"
+                        }
+                      },
+                      "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
+                    },
+                    "runtimeConfiguration": { "secureData": { "properties": ["inputs", "outputs"] } },
+                    "runAfter": { "Lower_severity": ["Succeeded"] }
+                  }
+                }
+              },
+              "Reviewed": {
+                "case": "reviewed",
+                "actions": {
+                  "Note_review": {
+                    "type": "Http",
+                    "description": "The agent found no failing traffic behind the alert: ask for a closure review. The case stays open; a person decides.",
+                    "inputs": {
+                      "method": "PUT",
+                      "uri": "@{parameters('arm')}@{substring(parameters('supportScope'), 1)}/providers/Microsoft.Support/supportTickets/@{outputs('Case_name')}/communications/@{concat('galaxy-', formatDateTime(utcNow(), 'yyyyMMddHHmmss'))}",
+                      "queries": { "api-version": "2024-04-01" },
+                      "body": {
+                        "properties": {
+                          "sender": "@parameters('support')?['contact']?['primaryEmailAddress']",
+                          "subject": "Automated triage found no failing traffic: please review closure",
+                          "body": "@{concat(parameters('testNote'), if(empty(parameters('testNote')), '', ' '), coalesce(triggerBody()?['summary'], triggerBody()?['reason']))}"
+                        }
+                      },
+                      "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
+                    },
+                    "runtimeConfiguration": { "secureData": { "properties": ["inputs", "outputs"] } },
+                    "runAfter": {}
+                  }
                 }
               }
             },
+            "default": { "actions": {} },
             "runAfter": {}
           }
         }
@@ -168,6 +331,7 @@
     },
     "Respond": {
       "type": "Response",
+      "description": "Outcome for the Case Opener: opened, escalated, downgraded, reviewed or duplicate.",
       "kind": "Http",
       "inputs": {
         "statusCode": 200,

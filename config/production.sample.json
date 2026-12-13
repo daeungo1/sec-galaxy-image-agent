@@ -1,0 +1,38 @@
+{
+  "_readme": "Copy to config/production.local.json (git-ignored) and fill in. Keys are infra/main.bicep parameters. Every threshold here is a SAMPLE: set it from the customer's Sev definitions and traffic baseline.",
+  "location": "eastus2",
+  "regions": [
+    {
+      "key": "us",
+      "location": "eastus2",
+      "probeFrom": "swedencentral",
+      "accountId": "/subscriptions/<subscription id>/resourceGroups/<foundry resource group>/providers/Microsoft.CognitiveServices/accounts/<foundry account>"
+    },
+    {
+      "key": "eu",
+      "location": "swedencentral",
+      "probeFrom": "eastus2",
+      "accountId": "/subscriptions/<subscription id>/resourceGroups/<foundry resource group>/providers/Microsoft.CognitiveServices/accounts/<foundry account>"
+    }
+  ],
+  "deploymentName": "<model deployment name the app calls>",
+  "existingWorkspaceId": "",
+  "options": [1],
+  "sevBWindowSec": 900,
+  "dedupeMinutes": 60,
+  "probeEnabled": true,
+  "probeIntervalMinutes": 5,
+  "includeDrills": false,
+  "notifyEmail": "oncall@example.com",
+  "_thresholds": "SAMPLE. Counts are per 5 minutes. Prefer limits derived from production TPS (a 429 share rather than a count).",
+  "thresholdOverrides": {
+    "serverErrors": 0,
+    "availabilityPercent": 95,
+    "throttled": 5,
+    "throttledCrit": 10,
+    "probeSeconds": 60,
+    "logP95Ms": 10000,
+    "logP95CritMs": 15000,
+    "slowRequests": 2
+  }
+}

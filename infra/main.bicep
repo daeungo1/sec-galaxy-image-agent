@@ -1,31 +1,74 @@
-metadata description = 'Galaxy Image incident response: Foundry endpoints, probes, alerts and Case Opener options 1-3.'
+// Galaxy Image incident response: Foundry endpoints, signals, alert rules and the Case Opener.
+//
+// Flow: alert rule -> Action Group -> Case Opener (Logic App) decides Sev A/B -> Ticket (Logic App) -> Azure Support.
+//       The same alert also reaches Azure SRE Agent (scripts/deploy-sre-agent.ps1), whose verdict the Case Opener reads.
+//
+// Layout
+//   modules/endpoint.bicep     one Foundry account per region, its diagnostic logs, probe and availability test
+//   modules/alerts.bicep       Action Groups and every alert rule (rule names are the contract with the Case Opener)
+//   modules/case-opener.bicep  one response option: Case Opener + Ticket workflows and their role assignments
+//
+// Production: deploy through scripts/deploy.ps1. The thresholds below are SAMPLES from the lab; set them from the
+// customer's own Sev definitions and traffic baseline (README, section 7).
+metadata description = 'Galaxy Image incident response: Foundry endpoints, signals, alert rules and the Case Opener.'
 
-@description('Home region for monitoring and Case Opener.')
+// ---------------------------------------------------------------------------------------------------------------
+// Endpoints
+// ---------------------------------------------------------------------------------------------------------------
+
+@description('Home region for monitoring, Log Analytics and the Case Opener.')
 param location string = 'eastus2'
 
-@description('Foundry endpoints. probeFrom is a different region so that a regional outage cannot silence its own probe.')
+@description('''Foundry endpoints, one entry per region:
+  key         short region key used in rule names (img-429-<key>)
+  location    region of the Foundry account
+  probeFrom   region of the probe; a different one, so that a regional outage cannot silence its own probe
+  accountId   production: resource ID of the existing Foundry account (any resource group or subscription)
+  subdomain   optional: custom subdomain of that account when it differs from the account name
+Without accountId (lab) a new account and model deployment are created in this resource group.''')
 param regions array = [
   { key: 'us', location: 'eastus2', probeFrom: 'swedencentral' }
   { key: 'eu', location: 'swedencentral', probeFrom: 'eastus2' }
 ]
 
-param modelName string = 'gpt-image-2.5-flare'
-param modelVersion string = '2026-09-08'
-param capacity int = 1
+@description('Model deployment that the app calls. The metric rules and the probe filter on it.')
 param deploymentName string = 'galaxy-image'
 
-@description('Response options to run side by side. Use a single option in production.')
-param options array = [2]
+@description('Lab: model and capacity of the deployment created when a region has no accountId.')
+param modelName string = 'gpt-image-2.5-flare'
+param modelVersion string = '2026-09-08'
+@description('Lab: Global Standard capacity of each created deployment. Quota is shared by every deployment in the subscription.')
+param capacity int = 1
+@description('Lab: per-region capacity override, for example { us: 3 }.')
+param capacityByRegion object = {}
 
-@description('Seconds after the alert fires before the rules decide without the agent. Option 1 uses this only for follow-up advice.')
+@description('Existing Log Analytics workspace for diagnostic logs and log alerts. Empty creates law-galaxy-image.')
+param existingWorkspaceId string = ''
+
+// ---------------------------------------------------------------------------------------------------------------
+// Response option and timers
+// ---------------------------------------------------------------------------------------------------------------
+
+@description('Response options to deploy. Option 1 (open Sev A at once, agent advice afterwards) was chosen; run one option in production. 2 and 3 stay available for comparison.')
+param options array = [1]
+
+@description('Seconds from the alert firing until the option stops waiting for the agent on Sev A. Option 1 has already opened the case and only waits for follow-up advice.')
 param sevAWindowSec object = { '1': 600, '2': 300, '3': 900 }
+
+@description('Seconds from the alert firing until a Sev B signal is decided without the agent.')
 param sevBWindowSec int = 900
 
-@description('DRY_RUN records the decision without calling Azure Support.')
-param dryRun bool = true
+@description('Minutes in which a second signal for the same incident joins the open case instead of opening another. Keep it longer than sevBWindowSec.')
 param dedupeMinutes int = 60
 
-@description('The one option whose ticket workflow calls Azure Support. 0 keeps every option in DRY_RUN.')
+// ---------------------------------------------------------------------------------------------------------------
+// Azure Support
+// ---------------------------------------------------------------------------------------------------------------
+
+@description('DRY_RUN records the decision in the Ticket run history without calling Azure Support.')
+param dryRun bool = true
+
+@description('The one option whose Ticket workflow calls Azure Support. 0 keeps every option in DRY_RUN.')
 @allowed([0, 1, 2, 3])
 param liveOption int = 0
 
@@ -33,43 +76,69 @@ param liveOption int = 0
 param testNote string = ''
 
 @secure()
-@description('serviceId, problemClassificationId and contact. Required only when dryRun is false.')
+@description('serviceId, problemClassificationId and contact (support.example.json). contact.phoneNumber is required for Sev A, which opens as critical.')
 param support object = {}
 
-@description('IPv4 ranges of the ActionGroup service tag.')
+// ---------------------------------------------------------------------------------------------------------------
+// Wiring
+// ---------------------------------------------------------------------------------------------------------------
+
+@description('IPv4 ranges of the ActionGroup service tag. Only these may call the Case Opener trigger.')
 param actionGroupRanges array
 
 @description('On-call e-mail address. Empty disables e-mail.')
 param notifyEmail string = ''
 
-@description('Data-plane endpoint of the SRE Agent. Empty means no agent: every option falls back to its deadline.')
+@description('Name of the Azure SRE Agent in this resource group. Empty means no agent: every option falls back to its deadline.')
 param sreAgentName string = ''
 
+// ---------------------------------------------------------------------------------------------------------------
+// Probe and lab switches
+// ---------------------------------------------------------------------------------------------------------------
+
+@description('The authenticated probe creates one real image per run in each region.')
 param probeEnabled bool = true
 param probeIntervalMinutes int = 5
 
-@description('Break one probe on purpose by pointing it at a host that does not exist.')
+@description('Lab: break one probe on purpose by pointing it at a host that does not exist.')
 @allowed(['', 'us', 'eu'])
 param brokenProbe string = ''
 
-@description('Create disabled drill rules.')
+@description('Lab: create the drill and smoke rules (img-drill-*, img-smoke-*). Leave false in production.')
 param includeDrills bool = false
 
-@description('Lab only: existing workflows that receive the same alerts as the options, for comparison.')
+@description('Lab: existing workflows that receive the same alerts as the options, for comparison.')
 param extraOpenerNames array = []
 
+// ---------------------------------------------------------------------------------------------------------------
+// Sev thresholds (SAMPLE values; see README section 2)
+//   Sev A: 429 > throttledCrit, or latency p95 > logP95CritMs with slowRequests over it, or two signal types at once
+//   Sev B: 429 > throttled, or latency p95 > logP95Ms with slowRequests over it, or 5xx > serverErrors
+// ---------------------------------------------------------------------------------------------------------------
+
 param thresholds object = {
-  serverErrors: 2
-  availabilityPercent: 95
-  throttled: 5
-  probeSeconds: 60
-  logP95Ms: 60000
+  serverErrors: 0 // 5xx in 5 minutes above this: platform signal (Sev B alone)
+  availabilityPercent: 95 // ModelAvailabilityRate below this: platform signal
+  throttled: 5 // HTTP 429 in 5 minutes above this: Sev B
+  throttledCrit: 10 // HTTP 429 in 5 minutes above this: Sev A
+  probeSeconds: 60 // average end-to-end probe duration above this: latency signal
+  logP95Ms: 10000 // server-side p95 of HTTP 200 above this: Sev B
+  logP95CritMs: 15000 // server-side p95 of HTTP 200 above this: Sev A
+  slowRequests: 2 // requests over the latency limit needed as well, so one slow request at low traffic does not fire
 }
+
+@description('Keys of thresholds to override, for example { throttled: 20 }.')
+param thresholdOverrides object = {}
+var limits = union(thresholds, thresholdOverrides)
 
 var suffix = uniqueString(resourceGroup().id)
 var tags = { workload: 'galaxy-image', managedBy: 'sec-galaxy-image-agent' }
 
-resource law 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
+// ---------------------------------------------------------------------------------------------------------------
+// Resources
+// ---------------------------------------------------------------------------------------------------------------
+
+resource law 'Microsoft.OperationalInsights/workspaces@2023-09-01' = if (empty(existingWorkspaceId)) {
   name: 'law-galaxy-image'
   location: location
   tags: tags
@@ -81,8 +150,13 @@ resource appi 'Microsoft.Insights/components@2020-02-02' = {
   location: location
   tags: tags
   kind: 'web'
-  properties: { Application_Type: 'web', WorkspaceResourceId: law.id }
+  properties: { Application_Type: 'web', WorkspaceResourceId: workspaceId }
 }
+
+var workspaceId = empty(existingWorkspaceId) ? law.id : existingWorkspaceId
+
+// Foundry account of each region: the existing one in production, a new one in this resource group in the lab.
+var accountIds = map(regions, r => empty(r.?accountId ?? '') ? resourceId('Microsoft.CognitiveServices/accounts', 'aif-galaxy-${r.key}-${suffix}') : r.accountId)
 
 module endpoints 'modules/endpoint.bicep' = [for r in regions: {
   name: 'endpoint-${r.key}'
@@ -90,12 +164,14 @@ module endpoints 'modules/endpoint.bicep' = [for r in regions: {
     key: r.key
     location: r.location
     probeFrom: r.probeFrom
+    existingAccountId: r.?accountId ?? ''
+    existingSubdomain: r.?subdomain ?? ''
     accountName: 'aif-galaxy-${r.key}-${suffix}'
     modelName: modelName
     modelVersion: modelVersion
-    capacity: capacity
+    capacity: capacityByRegion[?r.key] ?? capacity
     deploymentName: deploymentName
-    workspaceId: law.id
+    workspaceId: workspaceId
     appInsightsId: appi.id
     appInsightsLocation: location
     probeEnabled: probeEnabled
@@ -105,6 +181,13 @@ module endpoints 'modules/endpoint.bicep' = [for r in regions: {
   }
 }]
 
+// Signal map: alert rule name -> { region, evidence group, Foundry account }.
+// The Case Opener groups everything still firing in one region by these evidence groups to decide Sev A or B:
+//   probe, reach                 availability evidence; alone they never open a case
+//   platform                     5xx and availability rate (one source, so they count once)
+//   latency, quota               Sev B on their own
+//   latencyCrit, quotaCrit       Sev A on their own; they also count as latency and quota for the two-signal rule
+// A new rule must be added here, or the Case Opener ignores it.
 var kinds = [
   { prefix: 'img-probe', group: 'probe' }
   { prefix: 'img-reach', group: 'reach' }
@@ -112,17 +195,23 @@ var kinds = [
   { prefix: 'img-avr', group: 'platform' }
   { prefix: 'img-dur', group: 'latency' }
   { prefix: 'img-latency', group: 'latency' }
+  { prefix: 'img-latcrit', group: 'latencyCrit' }
   { prefix: 'img-429', group: 'quota' }
+  { prefix: 'img-429crit', group: 'quotaCrit' }
+  // Lab drill and smoke rules (created only with includeDrills)
   { prefix: 'img-smoke-platform', group: 'platform' }
+  { prefix: 'img-drill-5xx', group: 'platform' }
   { prefix: 'img-drill-platform', group: 'platform' }
   { prefix: 'img-drill-latency', group: 'latency' }
+  { prefix: 'img-drill-probe', group: 'probe' }
+  { prefix: 'img-drill-reach', group: 'reach' }
 ]
 var signalList = flatten(map(range(0, length(regions)), i => map(kinds, k => {
   rule: '${k.prefix}-${regions[i].key}'
   value: {
     region: regions[i].key
     group: k.group
-    resourceId: resourceId('Microsoft.CognitiveServices/accounts', 'aif-galaxy-${regions[i].key}-${suffix}')
+    resourceId: accountIds[i]
   }
 })))
 var signals = toObject(signalList, s => s.rule, s => s.value)
@@ -141,6 +230,7 @@ module openers 'modules/case-opener.bicep' = [for o in options: {
     support: support
     actionGroupRanges: actionGroupRanges
     sreAgentName: sreAgentName
+    workspaceId: workspaceId
     tags: tags
   }
 }]
@@ -157,12 +247,12 @@ module alerts 'modules/alerts.bicep' = {
     ticketNames: [for (o, i) in options: openers[i].outputs.ticketName]
     extraOpenerNames: extraOpenerNames
     appInsightsId: appi.id
-    workspaceId: law.id
+    workspaceId: workspaceId
     deploymentName: deploymentName
     notifyEmail: notifyEmail
     includeDrills: includeDrills
     probeEnabled: probeEnabled
-    thresholds: thresholds
+    thresholds: limits
     tags: tags
   }
 }
@@ -170,4 +260,5 @@ module alerts 'modules/alerts.bicep' = {
 output accountNames array = [for (r, i) in regions: endpoints[i].outputs.accountName]
 output endpoints array = [for (r, i) in regions: endpoints[i].outputs.endpoint]
 output signals object = signals
+@description('Ticket workflow identities. deploy.ps1 grants the live one Support Request Contributor on the subscription.')
 output ticketPrincipals array = [for (o, i) in options: { option: o, principalId: openers[i].outputs.ticketPrincipalId }]

@@ -1,0 +1,15 @@
+{
+  "_readme": "Copy to support.local.json (git-ignored). serviceId and problemClassificationId: az support services list / az support services problem-classifications list. phoneNumber is required: Sev A opens as critical, and the Support API rejects a critical case without one.",
+  "serviceId": "/providers/Microsoft.Support/services/<service guid>",
+  "problemClassificationId": "/providers/Microsoft.Support/services/<service guid>/problemClassifications/<classification guid>",
+  "contact": {
+    "firstName": "<first name>",
+    "lastName": "<last name>",
+    "preferredContactMethod": "email",
+    "primaryEmailAddress": "<on-call address>",
+    "phoneNumber": "<+country code number>",
+    "preferredTimeZone": "Korea Standard Time",
+    "country": "KOR",
+    "preferredSupportLanguage": "en-US"
+  }
+}

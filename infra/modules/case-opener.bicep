@@ -1,3 +1,17 @@
+// One response option = two Logic Apps (Consumption).
+//
+//   la-img-opener-opt<N>  Case Opener. Called by the Action Group for every alert. Decides Sev A/B from everything
+//                         still firing in the region, waits for the SRE Agent verdict as the option says, and asks the
+//                         Ticket workflow to open or adjust the case. Runs in parallel, one run per alert.
+//   la-img-ticket-opt<N>  Ticket. One run at a time, so two alerts of one incident cannot open two cases. Its own run
+//                         history is the dedupe ledger. Calls the Azure Support API unless dryRun.
+//
+// Identities and roles (all system-assigned, least privilege):
+//   Ticket  Reader on itself (reads its run history)                  this template
+//           Support Request Contributor on the subscription           scripts/deploy.ps1 (subscription scope)
+//   Opener  Monitoring Reader on the resource group (lists alerts)    this template
+//           Monitoring Contributor on the resource group (closes resolved alerts)
+//           SRE Agent reader on the agent (reads verdicts)            this template, only with an agent
 metadata description = 'One response option: the Case Opener decides, the ticket workflow serializes and deduplicates.'
 
 @allowed([1, 2, 3])
@@ -6,6 +20,7 @@ param location string
 param signals object
 param sevAWindowSec int
 param sevBWindowSec int
+@description('true: record the decision only. false: call Azure Support.')
 param dryRun bool
 param dedupeMinutes int
 param testNote string
@@ -13,10 +28,13 @@ param testNote string
 param support object
 param actionGroupRanges array
 param sreAgentName string
+@description('Log Analytics workspace that keeps the run history of both workflows (audit trail of every decision).')
+param workspaceId string
 param tags object
 
 var arm = environment().resourceManager
 var monitoringReader = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '43d0d8ad-25c7-4714-9337-8ba259a9fe05')
+var monitoringContributor = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '749f88d5-cbae-40b8-bcfc-e573ddc772fa')
 var reader = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'acdd72a7-3385-48ef-bd42-f606fba81ae7')
 var sreReader = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'a4b156ac-253f-4a1a-9851-96d62b71b047')
 var hasAgent = !empty(sreAgentName)
@@ -48,6 +66,7 @@ resource ticket 'Microsoft.Logic/workflows@2019-05-01' = {
   }
 }
 
+// The Ticket workflow reads its own run history to find a case already open for the incident.
 resource ticketReadsLedger 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: guid(ticket.id, 'ledger', reader)
   scope: ticket
@@ -65,7 +84,9 @@ resource opener 'Microsoft.Logic/workflows@2019-05-01' = {
   identity: { type: 'SystemAssigned' }
   properties: {
     state: 'Enabled'
+    // Only Azure Monitor Action Groups may call the trigger.
     accessControl: { triggers: { allowedCallerIpAddresses: map(actionGroupRanges, r => { addressRange: r }) } }
+    // The Ticket workflow ID is substituted into the definition so the opener can call it as a child workflow.
     definition: json(replace(loadTextContent('../../logicapp/case-opener.json'), '__TICKET_WORKFLOW_ID__', ticket.id))
     parameters: {
       arm: { value: arm }
@@ -80,6 +101,7 @@ resource opener 'Microsoft.Logic/workflows@2019-05-01' = {
   }
 }
 
+// Lists every alert still firing in the resource group to correlate signals of one region.
 resource openerReadsAlerts 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: guid(resourceGroup().id, opener.id, monitoringReader)
   properties: {
@@ -89,6 +111,17 @@ resource openerReadsAlerts 'Microsoft.Authorization/roleAssignments@2022-04-01' 
   }
 }
 
+@description('Closes alerts once they resolve, so that Azure SRE Agent investigates the next firing of the same rule afresh.')
+resource openerClosesAlerts 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(resourceGroup().id, opener.id, monitoringContributor)
+  properties: {
+    roleDefinitionId: monitoringContributor
+    principalId: opener.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// Reads SRE Agent threads to find the verdict line (GALAXY_VERDICT_V1) for this alert.
 resource openerReadsAgent 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (hasAgent) {
   name: guid(agent.id, opener.id, sreReader)
   scope: agent
@@ -97,6 +130,19 @@ resource openerReadsAgent 'Microsoft.Authorization/roleAssignments@2022-04-01' =
     principalId: opener.identity.principalId
     principalType: 'ServicePrincipal'
   }
+}
+
+// Run history in Log Analytics: who decided what and when, kept beyond the Logic Apps run retention.
+resource openerRunLogs 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+  name: 'to-law'
+  scope: opener
+  properties: { workspaceId: workspaceId, logs: [{ category: 'WorkflowRuntime', enabled: true }] }
+}
+
+resource ticketRunLogs 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+  name: 'to-law'
+  scope: ticket
+  properties: { workspaceId: workspaceId, logs: [{ category: 'WorkflowRuntime', enabled: true }] }
 }
 
 output openerName string = opener.name
