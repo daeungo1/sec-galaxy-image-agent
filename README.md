@@ -16,33 +16,44 @@
 > 3. **실제 Flare 검증**: 경보부터 실제 Support 케이스 접수까지 전 과정 동작 확인
 >    - 3-1. 429: 경보 3분 12초, 케이스 없음
 >    - 3-2. 지연: Sev B 실제 케이스 접수, Support API 5초, SRE Agent 판정 144초
-> 4. **다음 단계**: 고객 GCP 장애 대응 Agent 코드 기반 2차 테스트
->    - 4-1. 1~3안 중 1개 확정 및 구체화
+> 4. **다음 단계**: 1안 우선 적용, 고객 GCP 장애 대응 Agent 코드 기반 2차 테스트
+>    - 4-1. 1안 Custom 구현 4종(프로브, Case Opener, Ticket, Agent Skill) 구체화
+>    - 4-2. 2안 · 3안은 1안 운영 중 Agent 판정 정확도 확인 후 전환 검토
 
 ## 1. 아키텍처 설계안
 
-**모든 신호를 Azure Monitor 경보로 모은 뒤, Case Opener와 SRE Agent에 동시에 보냅니다.** 그림은 1안 기준이며, 2안과 3안은 ⑦ Case Opener의 대기 시간만 다릅니다.
+**모든 신호를 Azure Monitor 경보로 모은 뒤, Case Opener와 SRE Agent에 동시에 보냅니다.** 그림은 우선 적용할 1안 기준이며, 2안과 3안은 ⑦ Case Opener의 대기 시간만 다릅니다. 진한 테두리와 `Custom` 표시는 직접 구현해야 하는 부분, 흰 상자는 Azure 기본 기능을 설정만 하는 부분입니다.
 
 ![아키텍처 설계안](docs/architecture.svg)
 
-| # | 구성요소 | 기능 | 제품 |
-|---|---|---|---|
-| 1 | 실제 이미지 프로브 | 반대 리전에서 5분마다 관리 ID로 이미지를 만들고, 2회 연속 실패하면 실패로 기록 | Logic App (Consumption) |
-| 2 | 가용성 테스트 | 5개 지점에서 키 없이 요청. 401이 오면 게이트웨이는 정상 | Application Insights Standard test |
-| 3 | 메트릭 | Foundry 5xx, 가용률, 429와 ①② 결과. 수집 지연 보통 1분 이내 | Azure Monitor Metrics |
-| 4 | 로그 | Foundry 진단 로그로 지연(p95)과 원인 분석. 수집 지연 보통 1분 46초 | Log Analytics Workspace |
-| 5 | 경보 통합 | 메트릭 경보 1분, 로그 경보 1~5분(설계안 1분)마다 평가해 전달 | Azure Monitor 경보 규칙, Action Group |
-| 6 | 담당자 알림 | 메일, SMS, 음성, Teams, Slack(웹훅). Case 관련 알림 시점은 1~3안에 따라 다름 | Action Group, Logic Apps |
-| 7 | Case Opener | Sev를 판정하고 Case를 열 시점을 결정. 1안은 Sev A면 바로 ⑨로 | Logic App (Consumption) |
-| 8 | 확인 · RCA | 경보를 직접 받아 읽기 전용으로 조사하고 판정을 회신. 조사 기록과 학습 내용은 Agent에 남음 ([D](#d-sre-agent에-남는-기록)) | Azure SRE Agent |
-| 9 | Ticket | 60분 안의 같은 장애는 1건으로, US와 EU 동시 장애도 1건으로, Sev B를 A로 격상 | Logic App (Consumption) |
-| 10 | Support 케이스 | Sev A는 critical, Sev B는 moderate로 접수 | Azure Support API |
+| # | 구성요소 | 기능 | 제품 | 구분 |
+|---|---|---|---|---|
+| 1 | 실제 이미지 프로브 | 반대 리전에서 5분마다 관리 ID로 이미지를 만들고, 2회 연속 실패하면 실패로 기록 | Logic App (Consumption) | **Custom** (워크플로) |
+| 2 | 가용성 테스트 | 5개 지점에서 키 없이 요청. 401이 오면 게이트웨이는 정상 | Application Insights Standard test | 기본 기능 |
+| 3 | 메트릭 | Foundry 5xx, 가용률, 429와 ①② 결과. 수집 지연 보통 1분 이내 | Azure Monitor Metrics | 기본 기능 |
+| 4 | 로그 | Foundry 진단 로그로 지연(p95)과 원인 분석. 수집 지연 보통 1분 46초 | Log Analytics Workspace | 기본 기능 (진단 설정) |
+| 5 | 경보 통합 | 메트릭 경보 1분, 로그 경보 1~5분(설계안 1분)마다 평가해 전달 | Azure Monitor 경보 규칙, Action Group | 기본 기능 (규칙 설정) |
+| 6 | 담당자 알림 | 메일, SMS, 음성, Teams, Slack(웹훅). Case 관련 알림 시점은 1~3안에 따라 다름 | Action Group, Logic Apps | 메일 · SMS · 음성 기본 기능, Teams · Slack **Custom** |
+| 7 | Case Opener | Sev를 판정하고 Case를 열 시점을 결정. 1안은 Sev A면 바로 ⑨로 | Logic App (Consumption) | **Custom** (워크플로) |
+| 8 | 확인 · RCA | 경보를 직접 받아 읽기 전용으로 조사하고 판정을 회신. 조사 기록과 학습 내용은 Agent에 남음 ([D](#d-sre-agent에-남는-기록)) | Azure SRE Agent | 제품 기본, Skill · Response plan **Custom** |
+| 9 | Ticket | 60분 안의 같은 장애는 1건으로, US와 EU 동시 장애도 1건으로, Sev B를 A로 격상 | Logic App (Consumption) | **Custom** (워크플로) |
+| 10 | Support 케이스 | Sev A는 critical, Sev B는 moderate로 접수 | Azure Support API | 기본 기능 (API 호출) |
 
 | 판정 | 조건 (같은 리전에서 지금 울리는 경보) | 처리 |
 |---|---|---|
 | Sev A | 프로브, 가용성 테스트, 플랫폼 오류 중 2종 이상 | Support 케이스 (critical) |
 | Sev B | 플랫폼 오류 하나, 또는 지연 | Support 케이스 (moderate) |
 | 케이스 없음 | 프로브만, 가용성 테스트만, 429 | 담당자 알림만 |
+
+**1안 구현 범위 (Custom)**
+
+| Custom 구현 | 1안에서 하는 일 | 2안 · 3안에서 추가되는 일 |
+|---|---|---|
+| ① 실제 이미지 프로브 | 반대 리전에서 이미지 생성 시험 | 같음 |
+| ⑦ Case Opener | 신호 결합으로 Sev 판정, Sev A 즉시 ⑨ 호출 | Agent 판정 조회와 Time limit 대기 |
+| ⑧ SRE Agent Skill · Response plan | Case 뒤 RCA, Sev 유지 · 하향 · 닫기 권고 | 판정 회신이 Case Open 조건이 됨 |
+| ⑨ Ticket | 중복 차단, Sev B→A 격상, Support API 호출 | 같음 |
+| ⑥ Teams · Slack 알림 | 선택 (메일 · SMS · 음성은 기본 기능) | 같음 |
 
 ## 2. 1~3안 시나리오
 
@@ -58,6 +69,8 @@
 | Agent가 Sev를 올릴 수 있나 | 아니오 | 아니오 | 예 (B를 A로) |
 | 사람이 할 일 | Case마다 Agent 권고를 보고 정리 | Time limit로 열린 Case만 확인 | Agent가 멈췄는지 따로 감시 |
 | 이런 조건에 맞음 | 가장 짧은 SLA, 오탐 Case 감수 가능 | 시간 상한과 Case 품질이 모두 필요 | 기존 Agent.md, Skill.md의 판단을 우선 |
+
+**우선 1안으로 진행합니다.** Case Open이 가장 빠르고 Agent 상태와 무관하며, Custom 구현 중 Agent 판정 대기 로직이 빠집니다. 1안에서 SRE Agent는 Case를 연 뒤 RCA와 Sev 조정 권고를 맡고, 그 판정이 충분히 정확하다고 확인되면 2안(Time limit) 전환을 검토합니다.
 
 세 안은 같은 코드이고 배포 옵션 `-Options`와 Time limit 값만 다릅니다. Time limit은 경보 시각부터 재므로 처리가 밀려도 늘어나지 않습니다. 3안은 원래 Time limit이 없지만, 이 저장소는 방치되지 않도록 안전장치(기본 900초)를 둘 수 있게 했습니다.
 
@@ -111,19 +124,19 @@ DRY_RUN으로 진행한 시나리오별 결과(오탐, Agent 조사 지연, Sev 
 
 ## 5. 운영 전에 정할 것
 
-1. **1~3안 선택과 Time limit 값.** 위 의사결정 포인트로 고르고, Agent 결과 시간을 p95로 다시 잽니다.
+1. **1안 운영 기준과 2안 전환 조건.** 1안 Case에서 Agent 권고(유지, 하향, 닫기)와 실제 결과의 일치율을 쌓고, 2안으로 넘어갈 기준과 Time limit 값을 정합니다.
 2. **임계값을 비율로.** Prod 트래픽 기준으로 5xx, 429, 지연 임계값을 정합니다.
 3. **알림 채널과 시점.** 24시간 연락 수단, 안별 Case 알림 시점, 예비 리전 Case Opener 여부를 정합니다.
 4. **Support 조건.** ProDirect, Premier, Unified 중 하나와, Ticket 워크플로에 구독 범위 Support Request Contributor 역할이 필요합니다.
 
 ## 6. 2차 테스트 계획
 
-**고객의 실제 장애 대응 Agent로 프로세스를 검증하고, 1~3안 중 하나를 정해 구체화합니다.**
+**1안을 우선 적용해, 고객의 실제 장애 대응 Agent로 프로세스를 검증하고 구체화합니다.**
 
 1. **고객 코드 이관**: 현재 GCP에서 쓰는 장애 대응 Agent 구성 코드(Agent.md, Skill.md, 연동 스크립트)를 받아 `sre-agent/`에 반영. Review 모드에서 승인이 필요한 명령은 제외
 2. **실제 프로세스 적용**: 고객의 장애 등급, 연락 체계, Case 접수 기준을 Case Opener와 Ticket 규칙에 반영
-3. **안 확정**: 1~3안 중 하나를 정하고 Time limit, 알림 시점, 담당자 역할을 확정
-4. **재검증**: 확정안으로 장애 시나리오를 다시 실행해 Alert, Agent 판정, Case Open 시간을 p95로 측정
+3. **1안 구체화**: Custom 구현 4종을 고객 환경에 맞추고, Case Open 알림 시점과 담당자의 사후 Sev 조정 절차를 확정
+4. **재검증**: 1안으로 장애 시나리오를 다시 실행해 Alert, Case Open, Agent 권고 시간을 p95로 측정
 
 ## 기술 세부 사항
 

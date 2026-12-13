@@ -8,6 +8,9 @@
 .b{fill:#fff;stroke:#b8c4d0;stroke-width:1.2}
 .bo{fill:#fff;stroke:#e8590c;stroke-width:2}
 .bv{fill:#fff;stroke:#6b3fa0;stroke-width:1.6}
+.c{fill:#e8f0fa;stroke:#1f4e8c;stroke-width:2.4}
+.cd{fill:#e8f0fa;stroke:#1f4e8c;stroke-width:2;stroke-dasharray:6 4}
+.cb{fill:#1f4e8c}.ct{fill:#fff;font-size:12.5px;font-weight:700;text-anchor:middle}
 .h{font-weight:600;font-size:16px;text-anchor:middle}
 .p{font-weight:600;font-size:13.5px;fill:#0067b8;text-anchor:middle}
 .s{font-size:13px;fill:#4a5a6a;text-anchor:middle}
@@ -24,7 +27,7 @@
 </defs>
 <rect width="1500" height="900" rx="14" fill="#f7f9fb"/>
 <text x="30" y="40" font-size="21" font-weight="600">아키텍처 설계안</text>
-<text x="30" y="64" font-size="13.5" fill="#4a5a6a">모든 신호 → Azure Monitor 경보 → Case Opener와 SRE Agent에 동시 전달. 1안(Sev A 즉시 Open) 기준이며 2안과 3안은 ⑦의 대기 시간만 다릅니다. 파란 글씨 = 구성 제품</text>
+<text x="30" y="64" font-size="13.5" fill="#4a5a6a">모든 신호 → Azure Monitor 경보 → Case Opener와 SRE Agent에 동시 전달. 1안(Sev A 즉시 Open) 우선 적용 기준이며 2안·3안은 ⑦의 대기 시간만 다릅니다. 파란 글씨 = Azure 제품 · 진한 테두리 = Custom 구현 · 흰 상자 = Azure 기본 기능</text>
 
 <rect x="20" y="84" width="1460" height="150" rx="12" fill="#eef2f6"/>
 <rect x="20" y="246" width="1460" height="634" rx="12" fill="#eef2f6"/>
@@ -55,7 +58,7 @@
 <text x="380" y="326" class="h">로그</text><text x="380" y="348" class="p">Log Analytics Workspace</text><text x="380" y="370" class="s">Foundry 진단 로그 · latency · RCA</text><text x="380" y="390" class="s">수집 지연 보통 1분 46초</text>
 <rect x="600" y="296" width="330" height="104" rx="10" class="b"/>
 <text x="765" y="326" class="h">메트릭</text><text x="765" y="348" class="p">Azure Monitor Metrics</text><text x="765" y="370" class="s">5xx · 가용률 · 429 · ①② 시험 결과</text><text x="765" y="390" class="s">수집 지연 보통 1분 이내</text>
-<rect x="1000" y="296" width="210" height="104" rx="10" class="b"/>
+<rect x="1000" y="296" width="210" height="104" rx="10" class="c"/>
 <text x="1105" y="326" class="h">실제 이미지 프로브</text><text x="1105" y="348" class="p">Logic App (Consumption)</text><text x="1105" y="370" class="s">반대 리전에서 5분마다</text><text x="1105" y="390" class="s">관리 ID · 2회 연속 실패</text>
 <rect x="1240" y="296" width="210" height="104" rx="10" class="b"/>
 <text x="1345" y="326" class="h">가용성 테스트</text><text x="1345" y="348" class="p">Application Insights</text><text x="1345" y="370" class="s">5개 지점에서 키 없이 POST</text><text x="1345" y="390" class="s">401 응답 = 게이트웨이 정상</text>
@@ -71,25 +74,27 @@
 <path class="d" d="M380 402V448"/><text x="388" y="430" class="e">로그 경보</text>
 <path class="l" d="M765 402V448"/><text x="773" y="430" class="e">메트릭 경보</text>
 <rect x="1000" y="450" width="450" height="96" rx="10" class="b"/>
-<text x="1225" y="480" class="h">담당자 알림</text><text x="1225" y="502" class="p">Action Group · Logic Apps</text><text x="1225" y="526" class="s">메일 · SMS · 음성 · Teams · Slack(웹훅)</text>
+<text x="1225" y="474" class="h">담당자 알림</text>
+<rect x="1014" y="484" width="204" height="52" rx="8" fill="#fff" stroke="#b8c4d0"/><text x="1116" y="505" class="s" fill="#1f2d3d">메일 · SMS · 음성</text><text x="1116" y="526" class="p">Action Group</text>
+<rect x="1232" y="484" width="204" height="52" rx="8" class="c"/><text x="1334" y="505" class="s" fill="#1f2d3d">Teams · Slack</text><text x="1334" y="526" class="p">Logic App</text>
 <path class="l" d="M932 498H998"/>
 
 <!-- respond -->
-<rect x="230" y="596" width="330" height="100" rx="10" class="bo"/>
+<rect x="230" y="596" width="330" height="100" rx="10" class="c"/>
 <text x="395" y="626" class="h">Case Opener</text><text x="395" y="648" class="p">Logic App (Consumption)</text><text x="395" y="670" class="s">Sev 판정 · Agent 판정 대기</text><text x="395" y="688" class="s">1안: Sev A면 대기 없이 ⑨로</text>
-<rect x="600" y="596" width="330" height="100" rx="10" class="bv"/>
-<text x="765" y="626" class="h">확인 · RCA</text><text x="765" y="648" class="p">Azure SRE Agent</text><text x="765" y="670" class="s">경보 직접 수신 · 읽기 전용 조사</text><text x="765" y="688" class="s">판정을 JSON 한 줄로 회신</text>
-<rect x="1000" y="596" width="450" height="100" rx="10" fill="#fff" stroke="#8a97a5" stroke-dasharray="6 4"/>
-<text x="1225" y="626" class="h">Agent.md · Skill.md</text><text x="1225" y="648" class="p">고객 자산 이식</text><text x="1225" y="670" class="s">Skills · Custom agent · Response plan</text>
+<rect x="600" y="596" width="330" height="100" rx="10" class="c"/>
+<text x="765" y="626" class="h">확인 · RCA</text><text x="765" y="648" class="p">Azure SRE Agent</text><text x="765" y="670" class="s">경보 직접 수신 · 읽기 전용 조사</text><text x="765" y="688" class="s">Skill · Response plan 구성 필요</text>
+<rect x="1000" y="596" width="450" height="100" rx="10" class="cd"/>
+<text x="1225" y="626" class="h">Agent.md · Skill.md</text><text x="1225" y="648" class="p">고객 자산 이식</text><text x="1225" y="670" class="s">Skills · Custom agent · Response plan</text><text x="1225" y="688" class="s">2차 테스트에서 고객 코드로 적용</text>
 <path class="lo" d="M395 548V594"/><text x="403" y="576" class="e" fill="#e8590c">Action Group</text>
 <path class="lv" d="M765 548V594"/><text x="773" y="576" class="e" fill="#6b3fa0">직결 (대응 계획)</text>
 <path class="lv" d="M598 646H562"/>
 <path class="d" d="M998 646H932"/>
 
 <!-- result -->
-<rect x="230" y="746" width="330" height="100" rx="10" class="bo"/>
+<rect x="230" y="746" width="330" height="100" rx="10" class="c"/>
 <text x="395" y="776" class="h">Ticket</text><text x="395" y="798" class="p">Logic App (Consumption)</text><text x="395" y="820" class="s">60분 중복 차단 · 동시 장애 1건</text><text x="395" y="838" class="s">Sev B → A 격상</text>
-<rect x="600" y="746" width="330" height="100" rx="10" class="bo"/>
+<rect x="600" y="746" width="330" height="100" rx="10" class="b"/>
 <text x="765" y="776" class="h">Microsoft Support 케이스</text><text x="765" y="798" class="p">Azure Support API</text><text x="765" y="820" class="s">Sev A critical · Sev B moderate</text><text x="765" y="838" class="s">dryRun=false일 때만 생성</text>
 <path class="lo" d="M395 698V744"/>
 <path class="lo" d="M562 796H598"/>
@@ -98,6 +103,8 @@
 <line x1="1010" y1="760" x2="1060" y2="760" stroke="#e8590c" stroke-width="2.4"/><text x="1072" y="765" class="e">케이스 경로 · Sev A = probe, reach, platform 중 2종</text>
 <line x1="1010" y1="790" x2="1060" y2="790" stroke="#6b3fa0" stroke-width="1.8"/><text x="1072" y="795" class="e">SRE Agent 경로 · Azure Monitor 직결, ⑦에 판정 회신</text>
 <line x1="1010" y1="820" x2="1060" y2="820" stroke="#5b6b7c" stroke-width="1.6" stroke-dasharray="6 4"/><text x="1072" y="825" class="e">latency · RCA · Log Analytics (Sev B)</text>
+<rect x="1010" y="840" width="50" height="20" rx="4" class="c"/><text x="1072" y="855" class="e">Custom 구현</text>
+<rect x="1200" y="840" width="50" height="20" rx="4" fill="#fff" stroke="#b8c4d0"/><text x="1262" y="855" class="e">Azure 기본 기능 (설정만)</text>
 
 <g>
 <circle cx="1000" cy="296" r="12" class="n"/><text x="1000" y="301" class="nt">1</text>
@@ -111,4 +118,10 @@
 <circle cx="230" cy="746" r="12" class="no"/><text x="230" y="751" class="nt">9</text>
 <circle cx="600" cy="746" r="12" class="no"/><text x="600" y="751" class="nt">10</text>
 </g>
+<rect x="1142" y="287" width="60" height="18" rx="9" class="cb"/><text x="1172" y="300" class="ct">Custom</text>
+<rect x="1368" y="475" width="60" height="18" rx="9" class="cb"/><text x="1398" y="488" class="ct">Custom</text>
+<rect x="492" y="587" width="60" height="18" rx="9" class="cb"/><text x="522" y="600" class="ct">Custom</text>
+<rect x="862" y="587" width="60" height="18" rx="9" class="cb"/><text x="892" y="600" class="ct">Custom</text>
+<rect x="1382" y="587" width="60" height="18" rx="9" class="cb"/><text x="1412" y="600" class="ct">Custom</text>
+<rect x="492" y="737" width="60" height="18" rx="9" class="cb"/><text x="522" y="750" class="ct">Custom</text>
 </svg>
