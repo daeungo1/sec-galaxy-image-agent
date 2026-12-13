@@ -2,12 +2,12 @@
 
 **아키텍처 설계 · 테스트 종합 가이드** · 기준일 2026-12-13
 
-Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에서 감지하고, 심각도(Sev)를 판정해 **Microsoft Support Case를 자동으로 여는** 구성입니다. 처음 설계를 검증해 1~3안을 만들고, 비교 시험 뒤 1안으로 확정해 실제 Support Case로 검증했습니다.
+Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에서 감지하고, 심각도(Sev)를 판정해 **Microsoft Support Case를 자동으로 여는** 구성입니다. 1~3안을 비교 시험한 뒤 1안으로 확정하고, 실제 Support Case로 검증했습니다.
 
 > [!IMPORTANT]
 > **TL;DR**
-> 1. **진행 흐름**: 처음 설계 검토 → 1~3안 설계 · 비교 시험 → 1안 확정 → 실제 Case 시험 → Production 준비
-> 2. **1~3안 비교 → 1안 확정**: Case 전 Agent 대기 방식만 다른 세 안 중, Case가 가장 빠르고 Agent 상태와 무관한 1안 선택
+> 1. **아키텍처**: Azure Monitor 경보 → Case Opener(Sev 판정) → Ticket(Support Case), SRE Agent는 조사 · 권고
+> 2. **1~3안 비교 → 1안 선택**: Case 전 Agent 대기 방식만 다른 세 안 중, Case가 가장 빠르고 Agent 상태와 무관한 1안
 >    - 2-1. 1안의 단점(오탐 Case)은 Agent 권고로 사후 하향 · 닫기 검토 메모
 > 3. **1안 검증**: 실제 Support Case로 18회 시험, 16회 기대대로 판정
 >    - 3-1. Sev A는 경보 후 3~9초, Sev B는 약 2분에 Case 접수
@@ -16,22 +16,7 @@ Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에�
 > [!NOTE]
 > Sev 기준, 임계값, 장애 시나리오는 **검증용 Sample**입니다. Production에서는 고객의 장애 등급, 실제 트래픽, 연락 체계에 맞춰 다시 정합니다.
 
-## 진행 흐름 한눈에
-
-**앞의 세 단계에서 방식을 정하고, 뒤의 세 단계에서 1안을 실제로 검증해 운영할 수 있게 정리했습니다.**
-
-![진행 흐름](docs/journey.svg)
-
-| 단계 | 시기 | 한 일 | 결과 | 자세히 |
-|---|---|---|---|---|
-| 1. 처음 설계 검토 | 출발점 | 고객 HTML 설계를 실제로 배포해 확인 | 리전, 인증, 중복 차단 등 10가지 보완 | [1장](#1-아키텍처) |
-| 2. 1~3안 설계 | 설계 | Case 전 Agent 대기 방식을 3가지로 설계 | 같은 코드, 배포 옵션만 다름 | [2장](#2-13안-설계와-비교-시험) |
-| 3. 비교 시험 | 12-10~11 | 세 안을 나란히 배포해 같은 경보로 비교 | 결함 5건 수정, 2안으로 실제 Case 1건 | [2장](#2-13안-설계와-비교-시험) |
-| 4. 1안 확정 | 12-13 | 속도, Agent 장애 영향, 오탐 처리 비교 | 1안 | [3장](#3-1안-확정) |
-| 5. 실제 Case 시험 | 12-13 | 6개 조건 × 3회, 실제 Support Case 접수 | 18회 중 16회 기대대로, 보완 7건 | [5장](#5-실제-case-종합-테스트) |
-| 6. Production 준비 | 12-13 | 기존 계정 연결, 설정 분리, 판단 기록 보존 | DRY_RUN → 실제 Case 단계 전환 | [6장](#6-production-적용) |
-
-## 1. 아키텍처
+## 1. 아키텍처 설계안
 
 **모든 신호를 Azure Monitor 경보로 모아 Case Opener와 SRE Agent에 동시에 보냅니다.** 1~3안 모두 이 구성을 공유합니다. 진한 테두리는 직접 구현한 부분, 흰 상자는 Azure 기본 기능입니다.
 
@@ -82,9 +67,11 @@ Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에�
 
 </details>
 
-## 2. 1~3안 설계와 비교 시험
+## 2. 1~3안 비교와 1안 선택
 
-**감지와 경보는 같고, Case를 열기 전에 SRE Agent 판정을 기다리는지, 얼마나 기다리는지만 다른 세 안을 설계했습니다.** 세 안은 같은 코드이며 배포 옵션 `-Options`와 대기 시간만 다릅니다.
+**Case를 열기 전에 SRE Agent 판정을 얼마나 기다리는지만 다른 세 안을 비교 시험한 뒤, 1안을 선택했습니다.** 감지와 경보는 같고, 세 안은 같은 코드에서 배포 옵션 `-Options`와 대기 시간만 다릅니다.
+
+### 2-1. 1~3안 설계
 
 ![1~3안 처리 흐름](docs/options-flow.svg)
 
@@ -97,7 +84,7 @@ Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에�
 
 대기 시간은 경보 시각부터 재므로 처리가 밀려도 늘어나지 않습니다.
 
-### 비교 시험 (2026-12-10~11)
+### 2-2. 비교 시험 (2026-12-10~11)
 
 **세 안을 나란히 배포하고 같은 경보를 보내 결과를 비교했습니다.** 12-10은 판단만 기록하는 DRY_RUN(`gpt-image-2`로 대신), 12-11은 실제 Flare 트래픽으로 2안만 실제 Support Case를 열었습니다. 시간은 경보부터 Case 기록까지입니다.
 
@@ -125,7 +112,7 @@ Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에�
 
 </details>
 
-## 3. 1안 확정
+### 2-3. 1안 선택
 
 **2026-12-13, Case Open 속도와 안정성을 우선해 1안으로 확정했습니다.** 1안의 단점인 오탐 Case는 Agent 권고로 사후에 처리합니다.
 
@@ -138,9 +125,9 @@ Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에�
 ![실제 장애 시 소요 시간](docs/options-timeline.svg)
 
 - **1안의 단점 보완**: Agent 권고가 오면 Ticket이 같은 Case에 자동 반영합니다 (`downgrade` → Sev B 하향 + 메모, `no_case` → 닫기 검토 메모).
-- **2안 전환 여지**: 같은 코드라 배포 옵션만 바꾸면 됩니다. 1안 운영 중 Agent 권고와 실제 결과의 일치율을 쌓아 판단합니다 ([7장](#7-운영-전에-정할-것)).
+- **2안 전환 여지**: 같은 코드라 배포 옵션만 바꾸면 됩니다. 1안 운영 중 Agent 권고와 실제 결과의 일치율을 쌓아 판단합니다 ([6장](#6-운영-전에-정할-것)).
 
-## 4. 1안 장애 처리 흐름
+## 3. 1안 장애 처리 흐름
 
 **Sev A는 기다리지 않고 Case를 열고, Agent 권고는 사후에 반영합니다.** Sev B는 Agent가 장애를 확인한 뒤 엽니다.
 
@@ -152,7 +139,7 @@ Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에�
 | **B** | 429 5건 초과 · 지연 p95 10초 초과(2건 이상) · 5xx 1건 이상 | moderate, Agent 확인 후 |
 | 없음 | 프로브 또는 가용성 테스트만 실패 | 없음 (담당자 알림) |
 
-## 5. 실제 Case 종합 테스트
+## 4. 실제 Case 종합 테스트
 
 **확정한 1안을 실제 트래픽으로 장애를 일으켜 실제 Microsoft Support Case로 검증했습니다.** 시험 Case는 제목에 `[TEST]`를 붙이고 실행 직후 닫았습니다.
 
@@ -188,7 +175,7 @@ Ticket 워크플로가 Azure Support API로 연 Case의 접수 메일입니다.
 
 </details>
 
-## 6. Production 적용
+## 5. Production 적용
 
 **리소스 구성과 코드는 Production 기준으로 준비했습니다.** 고객별로 바꿀 값은 설정 파일 하나([config/production.sample.json](config/production.sample.json))에 모았습니다.
 
@@ -223,16 +210,16 @@ Ticket 워크플로가 Azure Support API로 연 Case의 접수 메일입니다.
 
 | 항목 | 이 저장소 (Sample) | Production에서 할 일 |
 |---|---|---|
-| Sev 기준 · 임계값 | [4장](#4-1안-장애-처리-흐름)의 429 건수, 지연 초, 2종 결합 | 고객 장애 등급과 SLA, 실제 TPS · 지연 기준선으로 `thresholdOverrides` 설정. 건수 대신 비율(%) 권장 |
+| Sev 기준 · 임계값 | [3장](#3-1안-장애-처리-흐름)의 429 건수, 지연 초, 2종 결합 | 고객 장애 등급과 SLA, 실제 TPS · 지연 기준선으로 `thresholdOverrides` 설정. 건수 대신 비율(%) 권장 |
 | Alert Rule | 429 · 지연 · 5xx · 프로브 · 가용성 ([alerts.bicep](infra/modules/alerts.bicep)) | 규칙 추가 · 변경 시 [main.bicep](infra/main.bicep)의 신호 맵에도 등록 (빠지면 Case Opener가 무시) |
 | 장애 시나리오 | 429, 지연, 5xx(훈련) 6종 | 고객 장애 이력과 Postmortem으로 재정의 |
 | Agent 판단 | 이 저장소의 Skill과 Agent 지침 | 고객 Agent.md, Skill.md를 `sre-agent/`에 옮기되 권고 줄 형식(`GALAXY_VERDICT_V1`)은 유지 ([계약](logicapp/README.md#agent-권고-줄)) |
-| 대기 시간 | Sev B 8분, 중복 차단 5분 (랩) | Sev B 15분, 중복 차단 60분. **중복 차단은 Sev B 대기보다 길게** ([5장](#5-실제-case-종합-테스트) "테스트로 찾아 보완한 점" 7번) |
+| 대기 시간 | Sev B 8분, 중복 차단 5분 (랩) | Sev B 15분, 중복 차단 60분. **중복 차단은 Sev B 대기보다 길게** ([4장](#4-실제-case-종합-테스트) "테스트로 찾아 보완한 점" 7번) |
 | Case 내용 · 알림 | 시험용 `[TEST]` 제목, 메일 | 실제 서비스 정보와 영향 범위, SMS · 음성 · Teams 등 고객 연락 체계 |
 
 </details>
 
-## 7. 운영 전에 정할 것
+## 6. 운영 전에 정할 것
 
 | # | 결정 사항 | 배경 |
 |---|---|---|
