@@ -27,7 +27,7 @@
 </defs>
 <rect width="1500" height="900" rx="14" fill="#f7f9fb"/>
 <text x="30" y="40" font-size="21" font-weight="600">아키텍처 설계안</text>
-<text x="30" y="64" font-size="13.5" fill="#4a5a6a">모든 신호 → Azure Monitor 경보 → Case Opener와 SRE Agent에 동시 전달. 1안(Sev A 즉시 Open) 확정 기준이며 2안·3안은 ⑦의 대기 시간만 다릅니다. 파란 글씨 = Azure 제품 · 진한 테두리 = Custom 구현 · 흰 상자 = Azure 기본 기능</text>
+<text x="30" y="64" font-size="13.5" fill="#4a5a6a">모든 신호 → Azure Monitor 경보 → Case Opener와 SRE Agent에 동시 전달. 1안(Sev A~C 즉시 Open) 확정 기준이며 2안·3안은 ⑦의 대기 시간만 다릅니다. 파란 글씨 = Azure 제품 · 진한 테두리 = Custom 구현 · 흰 상자 = Azure 기본 기능</text>
 
 <rect x="20" y="84" width="1460" height="150" rx="12" fill="#eef2f6"/>
 <rect x="20" y="246" width="1460" height="634" rx="12" fill="#eef2f6"/>
@@ -81,9 +81,9 @@
 
 <!-- respond -->
 <rect x="230" y="596" width="330" height="100" rx="10" class="c"/>
-<text x="395" y="626" class="h">Case Opener</text><text x="395" y="648" class="p">Logic App (Consumption)</text><text x="395" y="670" class="s">Sev 판정 · Agent 판정 대기</text><text x="395" y="688" class="s">1안: Sev A면 대기 없이 ⑨로</text>
+<text x="395" y="626" class="h">Case Opener</text><text x="395" y="648" class="p">Logic App (Consumption)</text><text x="395" y="670" class="s">Sev 판정 · Agent 판정 대기</text><text x="395" y="688" class="s">1안: Sev A~C 모두 대기 없이 ⑨로</text>
 <rect x="600" y="596" width="330" height="100" rx="10" class="c"/>
-<text x="765" y="626" class="h">확인 · RCA</text><text x="765" y="648" class="p">Azure SRE Agent</text><text x="765" y="670" class="s">경보 직접 수신 · 읽기 전용 조사</text><text x="765" y="688" class="s">Skill · Response plan 구성 필요</text>
+<text x="765" y="626" class="h">확인 · RCA</text><text x="765" y="648" class="p">Azure SRE Agent</text><text x="765" y="670" class="s">Alert Rule 기준 재검증 · 읽기 전용</text><text x="765" y="688" class="s">Skill · Response plan 구성 필요</text>
 <rect x="1000" y="596" width="450" height="100" rx="10" class="cd"/>
 <text x="1225" y="626" class="h">Agent.md · Skill.md</text><text x="1225" y="648" class="p">고객 자산 이식</text><text x="1225" y="670" class="s">Skills · Custom agent · Response plan</text><text x="1225" y="688" class="s">2차 테스트에서 고객 코드로 적용</text>
 <path class="lo" d="M395 548V594"/><text x="403" y="576" class="e" fill="#e8590c">Action Group</text>
@@ -95,7 +95,7 @@
 <rect x="230" y="746" width="330" height="100" rx="10" class="c"/>
 <text x="395" y="776" class="h">Ticket</text><text x="395" y="798" class="p">Logic App (Consumption)</text><text x="395" y="820" class="s">60분 중복 차단 · 동시 장애 1건</text><text x="395" y="838" class="s">Sev 격상 · Agent 권고로 하향 · 메모</text>
 <rect x="600" y="746" width="330" height="100" rx="10" class="b"/>
-<text x="765" y="776" class="h">Microsoft Support 케이스</text><text x="765" y="798" class="p">Azure Support API</text><text x="765" y="820" class="s">Sev A critical(전화번호 필수) · B moderate</text><text x="765" y="838" class="s">dryRun=false일 때만 생성</text>
+<text x="765" y="776" class="h">Microsoft Support 케이스</text><text x="765" y="798" class="p">Azure Support API</text><text x="765" y="820" class="s">A critical(전화번호 필수) · B moderate · C minimal</text><text x="765" y="838" class="s">dryRun=false일 때만 생성</text>
 <path class="lo" d="M395 698V744"/>
 <path class="lo" d="M562 796H598"/>
 

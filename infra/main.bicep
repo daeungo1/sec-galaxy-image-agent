@@ -1,7 +1,8 @@
 // Galaxy Image incident response: Foundry endpoints, signals, alert rules and the Case Opener.
 //
-// Flow: alert rule -> Action Group -> Case Opener (Logic App) decides Sev A/B -> Ticket (Logic App) -> Azure Support.
-//       The same alert also reaches Azure SRE Agent (scripts/deploy-sre-agent.ps1), whose verdict the Case Opener reads.
+// Flow: alert rule -> Action Group -> Case Opener (Logic App) decides Sev A/B/C -> Ticket (Logic App) -> Azure Support.
+//       The same alert also reaches Azure SRE Agent (scripts/deploy-sre-agent.ps1). In option 1 the case opens at once
+//       and the Case Opener applies the agent's verdict to it afterwards.
 //
 // Layout
 //   modules/endpoint.bicep     one Foundry account per region, its diagnostic logs, probe and availability test
@@ -9,7 +10,7 @@
 //   modules/case-opener.bicep  one response option: Case Opener + Ticket workflows and their role assignments
 //
 // Production: deploy through scripts/deploy.ps1. The thresholds below are SAMPLES from the lab; set them from the
-// customer's own Sev definitions and traffic baseline (README, section 7).
+// customer's own Sev definitions and traffic baseline (README, section 5).
 metadata description = 'Galaxy Image incident response: Foundry endpoints, signals, alert rules and the Case Opener.'
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -49,16 +50,16 @@ param existingWorkspaceId string = ''
 // Response option and timers
 // ---------------------------------------------------------------------------------------------------------------
 
-@description('Response options to deploy. Option 1 (open Sev A at once, agent advice afterwards) was chosen; run one option in production. 2 and 3 stay available for comparison.')
+@description('Response options to deploy. Option 1 (open every Sev at once, agent advice afterwards) was chosen; run one option in production. 2 and 3 stay available for comparison.')
 param options array = [1]
 
-@description('Seconds from the alert firing until the option stops waiting for the agent on Sev A. Option 1 has already opened the case and only waits for follow-up advice.')
+@description('Seconds from the alert firing until the option stops waiting for the agent on Sev A. Option 1 has already opened the case and only waits for the verdict to apply to it.')
 param sevAWindowSec object = { '1': 600, '2': 300, '3': 900 }
 
-@description('Seconds from the alert firing until a Sev B signal is decided without the agent.')
+@description('Seconds from the alert firing until the option stops waiting for the agent on Sev B and C. Options 2 and 3 then decide by the rules; option 1 only stops waiting for the verdict.')
 param sevBWindowSec int = 900
 
-@description('Minutes in which a second signal for the same incident joins the open case instead of opening another. Keep it longer than sevBWindowSec.')
+@description('Minutes in which a second signal for the same incident joins the open case instead of opening another, and in which the agent verdict can still adjust it. Keep it longer than sevBWindowSec.')
 param dedupeMinutes int = 60
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -111,9 +112,10 @@ param includeDrills bool = false
 param extraOpenerNames array = []
 
 // ---------------------------------------------------------------------------------------------------------------
-// Sev thresholds (SAMPLE values; see README section 2)
+// Sev thresholds (SAMPLE values; see README section 3). The agent skill quotes the same rules: change both together.
 //   Sev A: 429 > throttledCrit, or latency p95 > logP95CritMs with slowRequests over it, or two signal types at once
 //   Sev B: 429 > throttled, or latency p95 > logP95Ms with slowRequests over it, or 5xx > serverErrors
+//   Sev C: the probe or the availability test alone
 // ---------------------------------------------------------------------------------------------------------------
 
 param thresholds object = {
@@ -182,8 +184,8 @@ module endpoints 'modules/endpoint.bicep' = [for r in regions: {
 }]
 
 // Signal map: alert rule name -> { region, evidence group, Foundry account }.
-// The Case Opener groups everything still firing in one region by these evidence groups to decide Sev A or B:
-//   probe, reach                 availability evidence; alone they never open a case
+// The Case Opener groups everything still firing in one region by these evidence groups to decide Sev A, B or C:
+//   probe, reach                 availability evidence; alone they open Sev C
 //   platform                     5xx and availability rate (one source, so they count once)
 //   latency, quota               Sev B on their own
 //   latencyCrit, quotaCrit       Sev A on their own; they also count as latency and quota for the two-signal rule

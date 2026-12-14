@@ -9,10 +9,10 @@
 <text x="58" y="132" font-size="22" font-weight="700" fill="#0078d4">1안</text><text x="58" y="160" font-size="15" font-weight="600">즉시 Open</text>
 <rect x="58" y="178" width="64" height="24" rx="12" fill="#0078d4"/><text x="90" y="195" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">확정</text>
 <rect x="200" y="110" width="230" height="66" rx="10" fill="#e8f2fc" stroke="#0078d4"/>
-<text x="315.0" y="138" font-size="15" font-weight="600" text-anchor="middle">Sev A 판정</text><text x="315.0" y="160" font-size="13" fill="#4a5a6a" text-anchor="middle">A 한도 또는 2종</text>
+<text x="315.0" y="138" font-size="15" font-weight="600" text-anchor="middle">Sev A~C 판정</text><text x="315.0" y="160" font-size="13" fill="#4a5a6a" text-anchor="middle">Alert Rule 기준</text>
 <path d="M434 143H460" stroke="#5b6b7c" stroke-width="1.6" marker-end="url(#a)"/>
 <rect x="466" y="110" width="230" height="66" rx="10" fill="#e8f2fc" stroke="#0078d4"/>
-<text x="581.0" y="138" font-size="15" font-weight="600" text-anchor="middle">즉시 Case Open</text><text x="581.0" y="160" font-size="13" fill="#4a5a6a" text-anchor="middle">Agent 대기 없음</text>
+<text x="581.0" y="138" font-size="15" font-weight="600" text-anchor="middle">즉시 Case Open</text><text x="581.0" y="160" font-size="13" fill="#4a5a6a" text-anchor="middle">모든 Sev, Agent 대기 없음</text>
 <path d="M700 143H726" stroke="#5b6b7c" stroke-width="1.6" marker-end="url(#a)"/>
 <rect x="732" y="110" width="230" height="66" rx="10" fill="#e8f2fc" stroke="#0078d4"/>
 <text x="847.0" y="138" font-size="15" font-weight="600" text-anchor="middle">SRE Agent 사후 분석</text><text x="847.0" y="160" font-size="13" fill="#4a5a6a" text-anchor="middle">판정은 권고로 도착</text>

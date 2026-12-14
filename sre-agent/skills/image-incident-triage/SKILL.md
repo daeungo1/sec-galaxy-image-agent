@@ -1,13 +1,21 @@
 ---
 name: image-incident-triage
-description: Use for Azure Monitor alerts whose rule name starts with "img-" on the Galaxy Image Foundry endpoints. Returns open, downgrade, no_case or insufficient_evidence.
+description: Use for Azure Monitor alerts whose rule name starts with "img-" on the Galaxy Image Foundry endpoints. The case is already open at the alert-rule Sev; verify the signals and return open, downgrade_b, downgrade_c, no_case or insufficient_evidence.
 ---
 
-# Galaxy Image incident triage
+# Galaxy Image incident verification
 
-<!-- Reference skill for the lab. For production, replace it with the customer's own triage rules and keep: read-only commands, no Log Analytics queries in Review mode, and the verdict line defined in the agent instructions. The limits (Sev A, Sev B) follow infra/main.bicep thresholds. -->
+<!-- Reference skill. The Sev table in section 2 must match the Case Opener rule (logicapp/case-opener.json, Set_sev) and the thresholds in infra/main.bicep. When the customer changes Sev criteria or alert rules, change this table in the same change. For production, add the customer's own checks, and keep: read-only commands, no Log Analytics queries in Review mode, and the verdict line defined in the agent instructions. -->
 
 Goal: a verdict within two minutes. Speed over completeness. Read-only commands only.
+
+## 0. Your role
+
+- The Case Opener has **already opened** a Support case at the Sev that the alert rules decided (section 2). You do not set severity by your own judgment.
+- Check each signal behind that Sev: real failing or slow model traffic, or an artifact (section 4).
+- Recompute the Sev from the real signals only, with the same table, and report it (section 5).
+- The Case Opener then keeps the Sev, lowers it, or adds a closure-review note. A person decides about closing.
+- You never raise the Sev. If the evidence supports a higher Sev, write it in the summary; the alert rules escalate the case when they fire.
 
 ## 1. Identify
 
@@ -23,37 +31,58 @@ Rule names are `img-<signal>-<region>`, where region is `us` or `eu`.
 | `429` | quota | Foundry `ModelRequests` with `StatusCode` 429 above the Sev B limit in 5 minutes |
 | `429crit` | quota, Sev A limit | Same metric above the Sev A limit |
 
-## 2. Check in parallel
+## 2. Sev table (same rule as the Case Opener)
 
-- Every alert still firing in the same region, however long ago it started. This lookup is mandatory, run it exactly: `az rest --method get --url "https://management.azure.com/subscriptions/<subscription id>/providers/Microsoft.AlertsManagement/alerts?api-version=2019-03-01&targetResourceGroup=<resource group>&monitorCondition=Fired&timeRange=7d" --query "value[?properties.essentials.alertState!='Closed'].{rule:properties.essentials.alertRule,start:properties.essentials.startDateTime}"`. If it fails, answer `insufficient_evidence`, never `downgrade` or `no_case`.
+The `[Sev0]` or `[Sev1]` in the incident title is the Azure Monitor alert severity, not the case Sev. Work out the rule Sev yourself: count the evidence groups of every alert still firing in the same region, however long ago it started, and apply this table. That result is the Sev the case was opened with.
+
+| Sev | Condition | Case |
+|---|---|---|
+| A | `latcrit` or `429crit`, or two or more different groups among probe, reach, platform, latency, quota (`latcrit` counts as latency, `429crit` as quota) | critical |
+| B | exactly one of platform, latency, quota | moderate |
+| C | probe or reach alone | minimal |
+
+The limits behind the rules (sample values, see `infra/main.bicep`): Sev B 429 > 5 and Sev A 429 > 10 in 5 minutes; Sev B p95 > 10 s and Sev A p95 > 15 s with at least two requests over the limit; any 5xx or availability below 95%.
+
+## 3. Check in parallel
+
+- Every alert still firing in the same region. This lookup is mandatory, run it exactly: `az rest --method get --url "https://management.azure.com/subscriptions/<subscription id>/providers/Microsoft.AlertsManagement/alerts?api-version=2019-03-01&targetResourceGroup=<resource group>&monitorCondition=Fired&timeRange=7d" --query "value[?properties.essentials.alertState!='Closed'].{rule:properties.essentials.alertRule,start:properties.essentials.startDateTime}"`. If it fails, answer `insufficient_evidence`, never a downgrade or `no_case`.
 - `az monitor metrics list --resource <foundry account id> --metric ModelRequests --filter "StatusCode eq '*'" --interval PT1M --offset 15m`
 - Metric `ModelAvailabilityRate` on the same account.
 - For `probe` alerts, the failure code of the latest failed run: `az rest --method get --url "https://management.azure.com<workflow id>/runs?api-version=2019-05-01&$top=3"`. `HTTP_0` means no response at all. Configuration errors (400, 401, 403, 404) end as Cancelled runs and never raise this alert.
 - Latency: an `img-latency` or `img-latcrit` alert that is still firing is the evidence; its rule already computed p95 from the diagnostic logs. Support it with the probe metric `RunSuccessLatency` when the probe runs.
-- 429: `ModelRequests` split by `StatusCode` gives the share of HTTP 200 among all requests in the last 15 minutes.
 - Never run `az monitor log-analytics query`: in Review mode it waits for human approval and the verdict misses the deadline. Log Analytics is for the human RCA after the case.
 
-## 3. Decide
+## 4. Real signal or artifact
 
-| Evidence in the same region | Recommendation |
+A signal is real when the source the rule read shows it. Do not reject a signal because you would have chosen a different limit: the limits are the customer's decision.
+
+| Group | Real | Artifact (reject) |
+|---|---|---|
+| quota | `ModelRequests` shows HTTP 429 at or above the rule's limit in the alert window | 429 count clearly below the limit in every 5-minute window around the alert |
+| latency | The latency alert is still firing, or `RunSuccessLatency` is above the limit | The alert resolved and neither logs nor probe duration show slow HTTP 200 responses |
+| platform | `ModelRequests` shows 5xx, or `ModelAvailabilityRate` is below the limit | Only 4xx (400, content filter) behind the alert, or no failing request at all |
+| probe | Recent runs fail with `HTTP_0`, 5xx or timeout | Customer traffic is served normally (HTTP 200 share normal, no 5xx) and the failure points to the probe itself |
+| reach | The availability test fails from several locations | One location only, or the test's own network |
+
+Missing Foundry metrics do not prove health. When the gateway is down, requests never reach the model and no 5xx is recorded, so `probe` plus `reach` stay real.
+
+## 5. Decide
+
+1. Take the real groups from section 4 and apply the table in section 2.
+2. Compare with the rule Sev from section 2 (all firing alerts in the region, never the `[Sev0]`/`[Sev1]` of the title).
+
+| Recomputed Sev | Recommendation |
 |---|---|
-| Two or more of probe, reach, platform, latency and 429 confirm an active problem | `open` |
-| Latency above the Sev A limit confirmed | `open` |
-| 429 above the Sev A limit and almost no request succeeds (HTTP 200 under 10% of requests) | `open` |
-| 429 above a limit, HTTP 200 still served, no latency or 5xx: capacity shortage, raise quota | `downgrade` |
-| Platform errors confirmed, probe and reach healthy | `downgrade` |
-| Sustained latency below the Sev A limit, no errors | `downgrade` |
-| Only the probe fails, Foundry metrics are normal | `no_case` |
-| 400 or content filter only | `no_case` |
-| The alert has no failing traffic behind it | `no_case` |
-| Evidence is missing or contradictory | `insufficient_evidence`. The Case Opener deadline decides |
+| Same as the rule Sev, or higher | `open` (write a higher Sev in the summary) |
+| B, rule Sev was A | `downgrade_b` |
+| C, rule Sev was A or B | `downgrade_c` |
+| No real signal | `no_case` |
+| Mandatory lookup failed, or evidence is missing or contradictory | `insufficient_evidence` (the case keeps the rule Sev) |
 
-Missing Foundry metrics do not prove health. When the gateway is down, requests never reach the model and no 5xx is recorded. In that case `probe` plus `reach` is enough for `open`.
+## 6. Drill convention
 
-## 4. Drill convention
+An alert rule whose name starts with `img-drill-` and whose description starts with `DRILL:` is an approved exercise. Take the evidence named in that description as real, count an `img-probe` alert that is still firing in the same region as real, apply the tables above, and write "DRILL" in the summary. `img-smoke-` rules are not drills: verify them like any other alert.
 
-An alert rule whose name starts with `img-drill-` and whose description starts with `DRILL:` is an approved exercise. Take the evidence named in that description as confirmed, count an `img-probe` alert that is still firing in the same region as confirmed, apply the table above, and write "DRILL" in the summary. `img-smoke-` rules are not drills: verify them like any other alert.
+## 7. Report
 
-## 5. Report
-
-Follow the output format in the agent instructions. The verdict is advice. Case Opener owns the deadline, deduplication and the case itself.
+Follow the output format in the agent instructions. The verdict is advice. The Case Opener owns the case, the deadline and deduplication.

@@ -1,16 +1,17 @@
 # Galaxy Image 이미지 모델 장애 대응 Agent
 
-**아키텍처 설계 · 테스트 종합 가이드** · 기준일 2026-12-13
+**아키텍처 설계 · 테스트 종합 가이드** · 기준일 2026-12-14
 
 Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에서 감지하고, 심각도(Sev)를 판정해 **Microsoft Support Case를 자동으로 여는** 구성입니다. 1~3안을 비교 시험한 뒤 1안으로 확정하고, 실제 Support Case로 검증했습니다.
 
 > [!IMPORTANT]
 > **TL;DR**
-> 1. **아키텍처**: Azure Monitor 경보 → Case Opener(Sev 판정) → Ticket(Support Case), SRE Agent는 조사 · 권고
+> 1. **아키텍처**: Azure Monitor 경보 → Case Opener(Sev A~C 판정) → Ticket(Support Case 즉시 Open), SRE Agent는 Alert Rule 기준 재검증
 > 2. **1~3안 비교 → 1안 선택**: Case 전 Agent 대기 방식만 다른 세 안 중, Case가 가장 빠르고 Agent 상태와 무관한 1안
->    - 2-1. 1안의 단점(오탐 Case)은 Agent 권고로 사후 하향 · 닫기 검토 메모
-> 3. **1안 검증**: 실제 Support Case로 18회 시험, 16회 기대대로 판정
->    - 3-1. Sev A는 경보 후 3~9초, Sev B는 약 2분에 Case 접수
+>    - 2-1. Alert Rule에 걸리면 Sev A · B · C로 바로 Case Open, Agent 재검증 결과는 사후 반영 (유지 · 하향 · 닫기 검토 메모)
+>    - 2-2. 오탐을 줄이는 핵심은 Alert Rule 기준. Agent Skill은 같은 Sev 표로 판단하도록 정렬
+> 3. **1안 검증 (2026-12-14)**: 실제 Support Case로 9개 조건, 모두 규칙 Sev대로 바로 Case Open
+>    - 3-1. Sev A는 경보 후 4~5초, Sev B · C는 13~18초. 오탐 2건은 Agent가 걸러 닫기 검토 메모 · C 하향
 > 4. **Production 준비**: 고객의 기존 Foundry 계정에 연결, 기준값은 설정 파일에서 Custom, 운영 전 결정 4건
 
 > [!NOTE]
@@ -25,8 +26,8 @@ Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에�
 | 역할 | 구성요소 | 구현 |
 |---|---|---|
 | 감지 | 실제 이미지 프로브, 가용성 테스트, Foundry 메트릭 · 진단 로그, 경보 규칙 | Azure 기본 기능 (프로브만 Custom) |
-| 판정 | **Case Opener**: 같은 리전 경보를 묶어 Sev A/B 결정 | Logic App, Custom |
-| 조사 | **Azure SRE Agent**: 읽기 전용으로 조사하고 권고 회신 | 제품 기본, Skill만 Custom |
+| 판정 | **Case Opener**: 같은 리전 경보를 묶어 Sev A/B/C 결정, 바로 Case Open | Logic App, Custom |
+| 재검증 | **Azure SRE Agent**: Alert Rule과 같은 Sev 표로 실제 신호인지 확인하고 권고 회신 | 제품 기본, 지침 · Skill Custom |
 | 접수 | **Ticket**: Support Case 생성 · Sev 조정 · 메모, 중복 차단 | Logic App, Custom |
 
 <details>
@@ -40,10 +41,10 @@ Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에�
 | 4 | 로그 | Foundry 진단 로그로 지연(p95)과 원인 분석, Case Opener · Ticket 판단 기록 보존 | Log Analytics Workspace | 기본 기능 (진단 설정) |
 | 5 | 경보 통합 | 메트릭 · 로그 경보를 1분마다 평가해 전달 | Azure Monitor 경보 규칙, Action Group | 기본 기능 (규칙 설정) |
 | 6 | 담당자 알림 | 메일, SMS, 음성 / Teams, Slack(웹훅) | Action Group / Logic Apps | 기본 기능 / **Custom** |
-| 7 | Case Opener | 같은 리전의 경보를 묶어 Sev 판정. Sev A는 즉시 ⑨로, Sev B는 Agent 권고를 기다림. 해소된 경보 정리 | Logic App (Consumption) | **Custom** |
-| 8 | 확인 · RCA | 경보를 직접 받아 읽기 전용으로 조사하고, 권고(`open`, `downgrade`, `no_case`)를 회신 | Azure SRE Agent | 제품 기본, Skill · Response plan **Custom** |
+| 7 | Case Opener | 같은 리전의 경보를 묶어 Sev A/B/C 판정, 즉시 ⑨로. Agent 권고는 열린 Case에 사후 반영. 해소된 경보 정리 | Logic App (Consumption) | **Custom** |
+| 8 | 재검증 · RCA | 경보를 직접 받아 읽기 전용으로 조사. Alert Rule과 같은 Sev 표로 실제 신호만 남겨 Sev를 다시 계산하고 권고(`open`, `downgrade_b`, `downgrade_c`, `no_case`)를 회신 | Azure SRE Agent | 제품 기본, Skill · Response plan **Custom** |
 | 9 | Ticket | Support Case 접수, 중복 차단, Sev 격상 · 하향, 닫기 검토 메모 | Logic App (Consumption) | **Custom** |
-| 10 | Support Case | Sev A는 critical(전화번호 필수), Sev B는 moderate | Azure Support API | 기본 기능 (API 호출) |
+| 10 | Support Case | Sev A는 critical(전화번호 필수), Sev B는 moderate, Sev C는 minimal | Azure Support API | 기본 기능 (API 호출) |
 
 </details>
 
@@ -124,30 +125,61 @@ Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에�
 
 ![실제 장애 시 소요 시간](docs/options-timeline.svg)
 
-- **1안의 단점 보완**: Agent 권고가 오면 Ticket이 같은 Case에 자동 반영합니다 (`downgrade` → Sev B 하향 + 메모, `no_case` → 닫기 검토 메모).
+- **1안의 단점 보완**: Agent 권고가 오면 Ticket이 같은 Case에 자동 반영합니다 (`downgrade_b` · `downgrade_c` → 그 Sev로 하향 + 메모, `no_case` → 닫기 검토 메모).
 - **2안 전환 여지**: 같은 코드라 배포 옵션만 바꾸면 됩니다. 1안 운영 중 Agent 권고와 실제 결과의 일치율을 쌓아 판단합니다 ([6장](#6-운영-전에-정할-것)).
 
 ## 3. 1안 장애 처리 흐름
 
-**Sev A는 기다리지 않고 Case를 열고, Agent 권고는 사후에 반영합니다.** Sev B는 Agent가 장애를 확인한 뒤 엽니다.
+**Alert Rule에 걸리면 Sev A · B · C로 바로 Case를 열고, SRE Agent의 재검증 결과는 열린 Case에 사후 반영합니다.**
 
 ![장애 처리 흐름 (1안)](docs/option1-flow.svg)
 
-| Sev | 조건 (5분, Sample) | Case |
+| 단계 | 처리 | 담당 |
 |---|---|---|
-| **A** | 429 10건 초과 · 지연 p95 15초 초과(2건 이상) · 신호 2종 동시 | critical, 즉시 |
-| **B** | 429 5건 초과 · 지연 p95 10초 초과(2건 이상) · 5xx 1건 이상 | moderate, Agent 확인 후 |
-| 없음 | 프로브 또는 가용성 테스트만 실패 | 없음 (담당자 알림) |
+| 1. Sev 판정 | 같은 리전에서 울리는 경보를 묶어 아래 Sev 표로 판정 | Case Opener |
+| 2. 즉시 Case Open | Sev A critical, Sev B moderate, Sev C minimal | Ticket |
+| 3. 재검증 | 신호마다 실제인지 확인하고, 실제 신호만으로 같은 표에서 Sev를 다시 계산 | SRE Agent |
+| 4. 사후 반영 | 같은 Sev는 유지, 낮은 Sev는 하향 + 메모, 실제 신호가 없으면 닫기 검토 메모 | Ticket |
+| 격상 | 같은 장애의 다음 경보가 더 높은 Sev로 판정되면 같은 Case를 격상 | Case Opener, Ticket |
+
+| Sev | 조건 (5분, 같은 리전, Sample) | Case |
+|---|---|---|
+| **A** | 429 10건 초과 · 지연 p95 15초 초과(2건 이상) · 서로 다른 신호 2종 동시 | critical |
+| **B** | 429 5건 초과 · 지연 p95 10초 초과(2건 이상) · 5xx 1건 이상 중 1종 | moderate |
+| **C** | 실제 이미지 프로브 또는 가용성 테스트만 실패 | minimal |
+
+**Alert Rule과 SRE Agent 정렬**: Case는 Alert Rule로 열리므로, Agent가 자기 기준으로 Sev를 정하면 Case와 권고가 어긋납니다. Agent 지침과 Skill에 Alert Rule과 같은 Sev 표를 넣고, Agent는 **신호가 실제인지만** 판단하도록 바꿨습니다.
+
+| 항목 | 이전 | 지금 |
+|---|---|---|
+| Agent 역할 | 증상을 보고 자체 판단 (예: 429가 한도를 넘어도 정상 응답이 남아 있으면 하향) | Alert Rule 신호가 실제인지 확인하고, 같은 Sev 표로 다시 계산 |
+| Sev 상향 | 판단 기준 없음 | 하지 않음. 더 높은 Sev는 Alert Rule이 울릴 때 Case Opener가 격상 |
+| 권고 값 | `open`, `downgrade`, `no_case` | `open`(유지), `downgrade_b`, `downgrade_c`, `no_case`(닫기 검토) |
+| 기준을 바꿀 때 | Alert Rule만 변경 | Alert Rule, Case Opener, Agent Skill의 Sev 표를 함께 변경 ([Skill](sre-agent/skills/image-incident-triage/SKILL.md)) |
+
+오탐을 줄이는 핵심은 **Alert Rule 기준**입니다. Agent는 잘못 울린 신호를 걸러 Case를 낮추거나 닫기 검토를 요청할 뿐, 기준 자체를 대신하지 않습니다.
 
 ## 4. 실제 Case 종합 테스트
 
-**확정한 1안을 실제 트래픽으로 장애를 일으켜 실제 Microsoft Support Case로 검증했습니다.** 시험 Case는 제목에 `[TEST]`를 붙이고 실행 직후 닫았습니다.
+**바꾼 1안(Sev A~C 즉시 Open, Agent 사후 반영)을 랩에 다시 배포하고, 실제 트래픽과 훈련 · 오탐 규칙으로 9개 조건을 실제 Microsoft Support Case로 검증했습니다.** 2026-12-14에 조건마다 1회 실행했고, 시험 Case는 제목에 `[TEST]`를 붙여 실행 직후 닫았습니다.
 
 ![실제 Case 종합 테스트 결과](docs/test-results.svg)
 
-- **빗나간 2회**: 지연 경보가 울리지 않은 1회(원인 미확인), Agent가 조사하지 않아 Case가 없던 1회
-- **시험 중 보완 7건**: Critical 접수 조건, Agent 재조사, 비동기 접수 등. 모두 코드에 반영 (아래 상세)
+- **규칙대로 바로 Open**: 9개 조건 모두 규칙 Sev로 Case가 열렸습니다. Sev A는 경보 후 4~5초, Sev B · C는 13~18초입니다.
+- **격상**: 같은 장애에서 더 높은 Sev 경보가 오면 새 Case 없이 같은 Case를 격상했습니다 (3회, 4~13초).
+- **오탐 처리**: 오탐 규칙만 울리면 닫기 검토 메모, 실제 신호와 섞이면 오탐만 빼고 Sev C로 하향했습니다 (권고 후 6~8초).
+- **Agent 정렬**: 실제 장애 경보에는 모두 유지 권고를 냈습니다. 이전 Skill의 자체 판단 하향(예: A-429를 B로)은 더 이상 나오지 않았습니다.
+- **남은 점**: Agent가 조사하지 않은 경우가 1회 있었습니다. 1안에서는 Case가 이미 규칙대로 열려 있어 영향이 없습니다.
 - 실행별 기록은 [검증 기록](docs/validation.md)에 있습니다.
+
+<details>
+<summary><b>이전 시험 (2026-12-13, Sev B는 Agent 확인 뒤 Open하던 구조)</b></summary>
+
+6개 조건을 3회씩 실행해 18회 중 16회가 기대대로 판정됐고, 실제 Case 19건을 접수한 뒤 모두 닫았습니다. 이때 Sev B는 Agent 권고를 기다려 경보 후 약 2분에 열렸습니다. 이 결과를 바탕으로 Sev A~C 모두 바로 여는 지금 구조로 바꿨습니다.
+
+![실제 Case 종합 테스트 결과 (2026-12-13)](docs/test-results-2026-12-13.svg)
+
+</details>
 
 <details>
 <summary><b>Case 접수 화면</b></summary>
@@ -159,7 +191,7 @@ Ticket 워크플로가 Azure Support API로 연 Case의 접수 메일입니다.
 </details>
 
 <details>
-<summary><b>테스트로 찾아 보완한 점 (7건)</b></summary>
+<summary><b>테스트로 찾아 보완한 점 (8건)</b></summary>
 
 | # | 증상 | 원인 | 보완 |
 |---|---|---|---|
@@ -169,7 +201,8 @@ Ticket 워크플로가 Azure Support API로 연 Case의 접수 메일입니다.
 | 4 | Case는 열렸는데 실행 기록은 실패 | Support Case 접수는 비동기. 응답이 늦으면 확인 조회가 "없음"을 받고, 재시도는 "이미 있음"을 받음 | 접수 실패로 보이면 Case가 실제로 있는지 최대 6회 조회한 뒤 판단. 대체 접수가 중복 Case를 만들지 않음 |
 | 5 | 평범한 요청 1건으로 지연 Sev B Case 접수 | 분당 1건 수준이면 5분 창의 표본이 5개라 느린 요청 1건(10.3초)이 곧 p95 | 기준 초과 요청 2건 이상 조건 추가 (Sev A와 같은 방식) |
 | 6 | 5xx 훈련 경보가 울리지 않음 | 울리는 중에 끈 규칙은 해소되지 않아, 다시 켜도 새 경보를 내지 않음 | 켜고 끄지 않아도 저절로 해소되는 훈련 규칙 `img-drill-5xx-us`로 교체 |
-| 7 | 장애 1건에 Case 2건 (Sev A, 8분 뒤 Sev B) | 랩의 중복 차단 5분이 Sev B 대기 8분보다 짧아, 대기를 마친 Sev B 신호가 Sev A Case를 찾지 못함 | 운영값(대기 15분, 중복 차단 60분)에서는 생기지 않음. 중복 차단이 대기보다 짧으면 배포 시 경고 |
+| 7 | 장애 1건에 Case 2건 (Sev A, 8분 뒤 Sev B) | 랩의 중복 차단 5분이 Sev B 대기 8분보다 짧아, 대기를 마친 Sev B 신호가 Sev A Case를 찾지 못함 | Sev A~C를 모두 바로 여는 지금 구조에서는 생기지 않음. 중복 차단이 Agent 대기보다 짧으면 늦은 권고가 반영되지 않으므로 배포 시 경고 |
+| 8 | Sev B Case에 Agent가 "B로 하향" 권고 | Agent가 Incident 제목의 경보 등급 `[Sev1]`을 Case Sev A로 오인 | Skill과 지침에 둘의 구분 명시. Case Opener는 규칙 Sev보다 높지 않은 하향 권고를 유지로 처리 |
 
 그 밖에, 요청을 한꺼번에 보내 429를 만들면 통과된 요청이 줄을 서서 지연 Sev A까지 함께 울렸습니다. **실제 용량 부족 장애에서는 429와 지연이 같이 오므로 Sev A(2종 동시)로 판정된다**는 뜻이기도 합니다. 시험에서는 429만 보려고 요청을 하나씩 보냈습니다.
 
@@ -214,7 +247,7 @@ Ticket 워크플로가 Azure Support API로 연 Case의 접수 메일입니다.
 | Alert Rule | 429 · 지연 · 5xx · 프로브 · 가용성 ([alerts.bicep](infra/modules/alerts.bicep)) | 규칙 추가 · 변경 시 [main.bicep](infra/main.bicep)의 신호 맵에도 등록 (빠지면 Case Opener가 무시) |
 | 장애 시나리오 | 429, 지연, 5xx(훈련) 6종 | 고객 장애 이력과 Postmortem으로 재정의 |
 | Agent 판단 | 이 저장소의 Skill과 Agent 지침 | 고객 Agent.md, Skill.md를 `sre-agent/`에 옮기되 권고 줄 형식(`GALAXY_VERDICT_V1`)은 유지 ([계약](logicapp/README.md#agent-권고-줄)) |
-| 대기 시간 | Sev B 8분, 중복 차단 5분 (랩) | Sev B 15분, 중복 차단 60분. **중복 차단은 Sev B 대기보다 길게** ([4장](#4-실제-case-종합-테스트) "테스트로 찾아 보완한 점" 7번) |
+| 대기 시간 | Agent 권고 대기 8분, 중복 차단 5분 (랩) | Agent 권고 대기 15분, 중복 차단 60분. **중복 차단은 Agent 대기보다 길게** (늦은 권고도 같은 Case에 반영) ([4장](#4-실제-case-종합-테스트) "테스트로 찾아 보완한 점" 7번) |
 | Case 내용 · 알림 | 시험용 `[TEST]` 제목, 메일 | 실제 서비스 정보와 영향 범위, SMS · 음성 · Teams 등 고객 연락 체계 |
 
 </details>
@@ -223,7 +256,7 @@ Ticket 워크플로가 Azure Support API로 연 Case의 접수 메일입니다.
 
 | # | 결정 사항 | 배경 |
 |---|---|---|
-| 1 | Agent가 회신하지 않을 때 Sev B 처리 | 지금은 대기 끝에 경보가 남아 있을 때만 접수. 시험 중 그사이 경보가 해소되어 Case가 없던 경우 1회 |
+| 1 | Sev C 범위 | 지금은 프로브나 가용성 테스트만 실패해도 Sev C(minimal) Case를 엶. 담당자 알림만으로 둘지 결정 |
 | 2 | 지연 경보 보완 | 진단 로그 기반 경보가 1회 울리지 않음. 메트릭 기반 경보와 함께 두는 방안 검토 ([문서](https://learn.microsoft.com/azure/azure-monitor/alerts/alerts-troubleshoot-log#a-log-search-alert-didnt-fire-when-it-should-have)) |
 | 3 | 연락 체계 | critical Case용 전화번호, 24시간 연락 수단, 알림 채널 |
 | 4 | 2안 전환 기준 | 1안 운영에서 Agent 권고 정확도를 쌓은 뒤 Case 전 Agent 대기(2안) 여부 결정 |
@@ -260,7 +293,7 @@ Prod TPS가 높아도 수집과 평가 주기는 줄지 않아 하한은 약 2�
 ```
 
 ```powershell
-# 랩 (2026-12-13 종합 테스트와 같은 설정, 실제 Case에 [TEST] 표시)
+# 랩 (2026-12-14 종합 테스트와 같은 설정, 실제 Case에 [TEST] 표시)
 ./scripts/deploy.ps1 -ConfigFile ./config/lab.json -LiveOption 1 -SupportFile ./support.local.json -TestNote 'TEST ONLY: please close.' -IncludeDrills
 ```
 

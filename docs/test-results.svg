@@ -1,148 +1,147 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 600" font-family="'Segoe UI','Malgun Gothic',sans-serif" font-size="14" fill="#1f2d3d">
-<title>실제 Case 종합 테스트 결과</title>
-<rect width="1400" height="600" rx="14" fill="#f7f9fb"/>
-<text x="30" y="40" font-size="21" font-weight="600" fill="#1f2d3d" text-anchor="start">실제 Case 종합 테스트 결과</text>
-<text x="30" y="64" font-size="13.5" font-weight="400" fill="#4a5a6a" text-anchor="start">2026-12-13 · 6개 조건 × 3회 · 실제 Flare 트래픽으로 장애를 일으켜 실제 Microsoft Support Case로 접수 (제목 [TEST], 실행 직후 닫음)</text>
-<rect x="30" y="84" width="888" height="420" rx="12" fill="#fff" stroke="#cbd5e0"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 656" font-family="'Segoe UI','Malgun Gothic',sans-serif" font-size="14" fill="#1f2d3d">
+<title>실제 Case 종합 테스트 결과 (2026-12-14)</title>
+<rect width="1400" height="656" rx="14" fill="#f7f9fb"/>
+<text x="30" y="40" font-size="21" font-weight="600" fill="#1f2d3d" text-anchor="start">실제 Case 종합 테스트 결과 (2026-12-14, Sev A~C 즉시 Open)</text>
+<text x="30" y="64" font-size="13.5" font-weight="400" fill="#4a5a6a" text-anchor="start">실제 Flare 트래픽과 훈련 · 오탐 규칙으로 9개 조건을 1회씩 일으켜 실제 Microsoft Support Case로 접수 (제목 [TEST], 실행 직후 닫음). 보라색은 오탐 시험</text>
+<rect x="30" y="84" width="900" height="474" rx="12" fill="#fff" stroke="#cbd5e0"/>
 <text x="52" y="114" font-size="13.5" font-weight="600" fill="#4a5a6a" text-anchor="start">조건</text>
-<text x="214" y="114" font-size="13.5" font-weight="600" fill="#4a5a6a" text-anchor="start">기대</text>
-<text x="330" y="114" font-size="13.5" font-weight="600" fill="#4a5a6a" text-anchor="start">1회차</text>
-<text x="520" y="114" font-size="13.5" font-weight="600" fill="#4a5a6a" text-anchor="start">2회차</text>
-<text x="710" y="114" font-size="13.5" font-weight="600" fill="#4a5a6a" text-anchor="start">3회차</text>
-<path d="M46 126H904" stroke="#e2e8f0"/>
-<text x="52" y="160" font-size="15" font-weight="600" fill="#1f2d3d" text-anchor="start">A-429</text>
-<text x="52" y="180" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">429 12건</text>
-<rect x="214" y="144" width="86" height="40" rx="20" fill="#e8590c"/>
-<text x="257" y="169" font-size="13.5" font-weight="700" fill="#fff" text-anchor="middle">Sev A</text>
-<rect x="330" y="140" width="180" height="48" rx="10" fill="#fff" stroke="#e8590c" stroke-width="1.6"/>
-<rect x="340" y="152" width="52" height="24" rx="12" fill="#e8590c"/>
-<text x="366" y="169" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">Sev A</text>
-<text x="400" y="169" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">→ B 하향</text>
-<rect x="520" y="140" width="180" height="48" rx="10" fill="#fff" stroke="#e8590c" stroke-width="1.6"/>
-<rect x="530" y="152" width="52" height="24" rx="12" fill="#e8590c"/>
-<text x="556" y="169" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">Sev A</text>
-<text x="590" y="169" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">+ B 1건</text>
-<text x="695" y="156" font-size="13" font-weight="700" fill="#4a5a6a" text-anchor="end">①</text>
-<rect x="710" y="140" width="180" height="48" rx="10" fill="#fff" stroke="#e8590c" stroke-width="1.6"/>
-<rect x="720" y="152" width="52" height="24" rx="12" fill="#e8590c"/>
-<text x="746" y="169" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">Sev A</text>
-<text x="780" y="169" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">→ B 하향</text>
-<path d="M46 194H904" stroke="#eef2f6"/>
-<text x="52" y="221" font-size="15" font-weight="600" fill="#1f2d3d" text-anchor="start">A-지연</text>
-<text x="52" y="241" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">19~23초 요청</text>
-<rect x="214" y="205" width="86" height="40" rx="20" fill="#e8590c"/>
-<text x="257" y="230" font-size="13.5" font-weight="700" fill="#fff" text-anchor="middle">Sev A</text>
-<rect x="330" y="201" width="180" height="48" rx="10" fill="#fff" stroke="#e8590c" stroke-width="1.6"/>
-<rect x="340" y="213" width="52" height="24" rx="12" fill="#e8590c"/>
-<text x="366" y="230" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">Sev A</text>
-<text x="400" y="230" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">유지</text>
-<rect x="520" y="201" width="180" height="48" rx="10" fill="#fff" stroke="#e8590c" stroke-width="1.6"/>
-<rect x="530" y="213" width="52" height="24" rx="12" fill="#e8590c"/>
-<text x="556" y="230" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">Sev A</text>
-<text x="590" y="230" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">유지</text>
-<rect x="710" y="201" width="180" height="48" rx="10" fill="#fff" stroke="#e8590c" stroke-width="1.6"/>
-<rect x="720" y="213" width="52" height="24" rx="12" fill="#e8590c"/>
-<text x="746" y="230" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">Sev A</text>
-<text x="780" y="230" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">유지</text>
-<path d="M46 255H904" stroke="#eef2f6"/>
-<text x="52" y="282" font-size="15" font-weight="600" fill="#1f2d3d" text-anchor="start">A-복합</text>
-<text x="52" y="302" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">지연 + 429</text>
-<rect x="214" y="266" width="86" height="40" rx="20" fill="#e8590c"/>
-<text x="257" y="291" font-size="13.5" font-weight="700" fill="#fff" text-anchor="middle">Sev A</text>
-<rect x="330" y="262" width="180" height="48" rx="10" fill="#fdecec" stroke="#c92a2a" stroke-width="2.2"/>
-<rect x="340" y="274" width="52" height="24" rx="12" fill="#0078d4"/>
-<text x="366" y="291" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">Sev B</text>
-<text x="400" y="291" font-size="12.5" font-weight="600" fill="#c92a2a" text-anchor="start">지연 경보 없음</text>
-<text x="505" y="278" font-size="13" font-weight="700" fill="#c92a2a" text-anchor="end">②</text>
-<rect x="520" y="262" width="180" height="48" rx="10" fill="#fff" stroke="#e8590c" stroke-width="1.6"/>
-<rect x="530" y="274" width="52" height="24" rx="12" fill="#e8590c"/>
-<text x="556" y="291" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">Sev A</text>
-<text x="590" y="291" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">유지</text>
-<rect x="710" y="262" width="180" height="48" rx="10" fill="#fff" stroke="#e8590c" stroke-width="1.6"/>
-<rect x="720" y="274" width="52" height="24" rx="12" fill="#e8590c"/>
-<text x="746" y="291" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">Sev A</text>
-<text x="780" y="291" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">+ B 1건</text>
-<text x="885" y="278" font-size="13" font-weight="700" fill="#4a5a6a" text-anchor="end">①</text>
-<path d="M46 316H904" stroke="#eef2f6"/>
-<text x="52" y="343" font-size="15" font-weight="600" fill="#1f2d3d" text-anchor="start">B-429</text>
-<text x="52" y="363" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">429 7건</text>
-<rect x="214" y="327" width="86" height="40" rx="20" fill="#0078d4"/>
-<text x="257" y="352" font-size="13.5" font-weight="700" fill="#fff" text-anchor="middle">Sev B</text>
-<rect x="330" y="323" width="180" height="48" rx="10" fill="#fff" stroke="#0078d4" stroke-width="1.6"/>
-<rect x="340" y="335" width="52" height="24" rx="12" fill="#0078d4"/>
-<text x="366" y="352" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">Sev B</text>
-<rect x="520" y="323" width="180" height="48" rx="10" fill="#fff" stroke="#0078d4" stroke-width="1.6"/>
-<rect x="530" y="335" width="52" height="24" rx="12" fill="#0078d4"/>
-<text x="556" y="352" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">Sev B</text>
-<rect x="710" y="323" width="180" height="48" rx="10" fill="#fdecec" stroke="#c92a2a" stroke-width="2.2"/>
-<rect x="720" y="335" width="52" height="24" rx="12" fill="#8a97a5"/>
-<text x="746" y="352" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">없음</text>
-<text x="780" y="352" font-size="12.5" font-weight="600" fill="#c92a2a" text-anchor="start">Agent 미조사</text>
-<text x="885" y="339" font-size="13" font-weight="700" fill="#c92a2a" text-anchor="end">③</text>
-<path d="M46 377H904" stroke="#eef2f6"/>
-<text x="52" y="404" font-size="15" font-weight="600" fill="#1f2d3d" text-anchor="start">B-지연</text>
-<text x="52" y="424" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">11~13초 요청</text>
-<rect x="214" y="388" width="86" height="40" rx="20" fill="#0078d4"/>
-<text x="257" y="413" font-size="13.5" font-weight="700" fill="#fff" text-anchor="middle">Sev B</text>
-<rect x="330" y="384" width="180" height="48" rx="10" fill="#fff" stroke="#0078d4" stroke-width="1.6"/>
-<rect x="340" y="396" width="52" height="24" rx="12" fill="#0078d4"/>
-<text x="366" y="413" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">Sev B</text>
-<text x="400" y="413" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">8분 대기 후</text>
-<text x="505" y="400" font-size="13" font-weight="700" fill="#4a5a6a" text-anchor="end">④</text>
-<rect x="520" y="384" width="180" height="48" rx="10" fill="#fff" stroke="#0078d4" stroke-width="1.6"/>
-<rect x="530" y="396" width="52" height="24" rx="12" fill="#0078d4"/>
-<text x="556" y="413" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">Sev B</text>
-<rect x="710" y="384" width="180" height="48" rx="10" fill="#fff" stroke="#0078d4" stroke-width="1.6"/>
-<rect x="720" y="396" width="52" height="24" rx="12" fill="#0078d4"/>
-<text x="746" y="413" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">Sev B</text>
-<path d="M46 438H904" stroke="#eef2f6"/>
-<text x="52" y="465" font-size="15" font-weight="600" fill="#1f2d3d" text-anchor="start">B-5xx</text>
-<text x="52" y="485" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">훈련 규칙</text>
-<rect x="214" y="449" width="86" height="40" rx="20" fill="#0078d4"/>
-<text x="257" y="474" font-size="13.5" font-weight="700" fill="#fff" text-anchor="middle">Sev B</text>
-<rect x="330" y="445" width="180" height="48" rx="10" fill="#fff" stroke="#0078d4" stroke-width="1.6"/>
-<rect x="340" y="457" width="52" height="24" rx="12" fill="#0078d4"/>
-<text x="366" y="474" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">Sev B</text>
-<text x="400" y="474" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">8분 대기 후</text>
-<text x="505" y="461" font-size="13" font-weight="700" fill="#4a5a6a" text-anchor="end">④</text>
-<rect x="520" y="445" width="180" height="48" rx="10" fill="#fff" stroke="#0078d4" stroke-width="1.6"/>
-<rect x="530" y="457" width="52" height="24" rx="12" fill="#0078d4"/>
-<text x="556" y="474" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">Sev B</text>
-<rect x="710" y="445" width="180" height="48" rx="10" fill="#fff" stroke="#0078d4" stroke-width="1.6"/>
-<rect x="720" y="457" width="52" height="24" rx="12" fill="#0078d4"/>
-<text x="746" y="474" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">Sev B</text>
-<rect x="930" y="84" width="440" height="76" rx="12" fill="#fff" stroke="#cbd5e0"/>
-<rect x="930" y="84" width="8" height="76" rx="4" fill="#c92a2a"/>
-<text x="958" y="132" font-size="26" font-weight="700" fill="#c92a2a" text-anchor="start">16 / 18</text>
-<text x="1110" y="117" font-size="14.5" font-weight="600" fill="#1f2d3d" text-anchor="start">기대대로 판정</text>
-<text x="1110" y="139" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">빗나간 2회: ② ③</text>
-<rect x="930" y="168" width="440" height="76" rx="12" fill="#fff" stroke="#cbd5e0"/>
-<rect x="930" y="168" width="8" height="76" rx="4" fill="#e8590c"/>
-<text x="958" y="216" font-size="26" font-weight="700" fill="#e8590c" text-anchor="start">3~9초</text>
-<text x="1110" y="201" font-size="14.5" font-weight="600" fill="#1f2d3d" text-anchor="start">Sev A 경보 → critical Case</text>
-<text x="1110" y="223" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">Agent를 기다리지 않음</text>
-<rect x="930" y="252" width="440" height="76" rx="12" fill="#fff" stroke="#cbd5e0"/>
-<rect x="930" y="252" width="8" height="76" rx="4" fill="#0078d4"/>
-<text x="958" y="300" font-size="26" font-weight="700" fill="#0078d4" text-anchor="start">약 2분</text>
-<text x="1110" y="285" font-size="14.5" font-weight="600" fill="#1f2d3d" text-anchor="start">Sev B 경보 → moderate Case</text>
-<text x="1110" y="307" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">97~155초, Agent 확인 후</text>
-<rect x="930" y="336" width="440" height="76" rx="12" fill="#fff" stroke="#cbd5e0"/>
-<rect x="930" y="336" width="8" height="76" rx="4" fill="#5b6b7c"/>
-<text x="958" y="384" font-size="26" font-weight="700" fill="#5b6b7c" text-anchor="start">1~3분</text>
-<text x="1110" y="369" font-size="14.5" font-weight="600" fill="#1f2d3d" text-anchor="start">경보 → Agent 권고</text>
-<text x="1110" y="391" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">권고 1~9초 뒤 Sev 하향 반영</text>
-<rect x="930" y="420" width="440" height="76" rx="12" fill="#fff" stroke="#cbd5e0"/>
-<rect x="930" y="420" width="8" height="76" rx="4" fill="#1f4e8c"/>
-<text x="958" y="468" font-size="26" font-weight="700" fill="#1f4e8c" text-anchor="start">19건</text>
-<text x="1110" y="453" font-size="14.5" font-weight="600" fill="#1f2d3d" text-anchor="start">실제 Case 접수</text>
-<text x="1110" y="475" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">critical 8 · moderate 11, 모두 닫음</text>
-<rect x="30" y="518" width="1340" height="66" rx="12" fill="#eef2f6"/>
-<text x="50" y="544" font-size="14" font-weight="700" fill="#4a5a6a" text-anchor="start">①</text>
-<text x="70" y="544" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">Sev A Case 뒤 함께 울린 Sev B가 대기를 채워 1건 추가. 운영값(중복 차단 60분)이면 같은 Case로 묶임</text>
-<text x="720" y="544" font-size="14" font-weight="700" fill="#4a5a6a" text-anchor="start">②</text>
-<text x="740" y="544" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">지연 경보가 조건을 만족하고도 울리지 않음. 원인 미확인, 2·3회차 재현 없음</text>
-<text x="50" y="570" font-size="14" font-weight="700" fill="#4a5a6a" text-anchor="start">③</text>
-<text x="70" y="570" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">Agent가 조사를 시작하지 않았고 대기 중 경보가 해소됨</text>
-<text x="720" y="570" font-size="14" font-weight="700" fill="#4a5a6a" text-anchor="start">④</text>
-<text x="740" y="570" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">보완 전 실행 (Agent 재조사 누락). 보완 후 해결</text>
+<text x="214" y="114" font-size="13.5" font-weight="600" fill="#4a5a6a" text-anchor="start">규칙 Sev</text>
+<text x="300" y="114" font-size="13.5" font-weight="600" fill="#4a5a6a" text-anchor="start">Case Sev 변화</text>
+<text x="450" y="114" font-size="13.5" font-weight="600" fill="#4a5a6a" text-anchor="start">경보 → Case</text>
+<text x="610" y="114" font-size="13.5" font-weight="600" fill="#4a5a6a" text-anchor="start">Agent 권고</text>
+<text x="780" y="114" font-size="13.5" font-weight="600" fill="#4a5a6a" text-anchor="start">최종 Case</text>
+<path d="M46 126H914" stroke="#e2e8f0"/>
+<text x="52" y="151" font-size="14.5" font-weight="600" fill="#1f2d3d" text-anchor="start">A-429</text>
+<text x="52" y="168" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">429 12건</text>
+<rect x="214" y="143" width="34" height="22" rx="11" fill="#e8590c"/>
+<text x="231.0" y="158.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">A</text>
+<rect x="300" y="143" width="26" height="22" rx="11" fill="#e8590c"/>
+<text x="313.0" y="158.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">A</text>
+<text x="450" y="159" font-size="13.5" font-weight="400" fill="#1f2d3d" text-anchor="start">5초</text>
+<text x="610" y="159" font-size="13.5" font-weight="400" fill="#1f2d3d" text-anchor="start">유지 ×2</text>
+<text x="780" y="159" font-size="13.5" font-weight="600" fill="#1f2d3d" text-anchor="start">critical</text>
+<path d="M46 176H914" stroke="#eef2f6"/>
+<text x="52" y="197" font-size="14.5" font-weight="600" fill="#1f2d3d" text-anchor="start">A-지연</text>
+<text x="52" y="214" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">19~23초 요청</text>
+<rect x="214" y="189" width="34" height="22" rx="11" fill="#e8590c"/>
+<text x="231.0" y="204.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">A</text>
+<rect x="300" y="189" width="26" height="22" rx="11" fill="#0078d4"/>
+<text x="313.0" y="204.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">B</text>
+<text x="335" y="205" font-size="13" font-weight="600" fill="#4a5a6a" text-anchor="middle">→</text>
+<rect x="344" y="189" width="26" height="22" rx="11" fill="#e8590c"/>
+<text x="357.0" y="204.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">A</text>
+<text x="450" y="205" font-size="13.5" font-weight="400" fill="#1f2d3d" text-anchor="start">18초 → 격상 4초</text>
+<text x="610" y="205" font-size="13.5" font-weight="400" fill="#1f2d3d" text-anchor="start">유지 ×2</text>
+<text x="780" y="205" font-size="13.5" font-weight="600" fill="#1f2d3d" text-anchor="start">critical</text>
+<path d="M46 222H914" stroke="#eef2f6"/>
+<text x="52" y="243" font-size="14.5" font-weight="600" fill="#1f2d3d" text-anchor="start">A-복합</text>
+<text x="52" y="260" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">지연 + 429</text>
+<rect x="214" y="235" width="34" height="22" rx="11" fill="#e8590c"/>
+<text x="231.0" y="250.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">A</text>
+<rect x="300" y="235" width="26" height="22" rx="11" fill="#0078d4"/>
+<text x="313.0" y="250.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">B</text>
+<text x="335" y="251" font-size="13" font-weight="600" fill="#4a5a6a" text-anchor="middle">→</text>
+<rect x="344" y="235" width="26" height="22" rx="11" fill="#e8590c"/>
+<text x="357.0" y="250.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">A</text>
+<text x="450" y="251" font-size="13.5" font-weight="400" fill="#1f2d3d" text-anchor="start">14초 → 격상 4초</text>
+<text x="610" y="251" font-size="13.5" font-weight="400" fill="#1f2d3d" text-anchor="start">유지 ×2</text>
+<text x="780" y="251" font-size="13.5" font-weight="600" fill="#1f2d3d" text-anchor="start">critical</text>
+<path d="M46 268H914" stroke="#eef2f6"/>
+<text x="52" y="289" font-size="14.5" font-weight="600" fill="#1f2d3d" text-anchor="start">B-429</text>
+<text x="52" y="306" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">429 7건</text>
+<rect x="214" y="281" width="34" height="22" rx="11" fill="#0078d4"/>
+<text x="231.0" y="296.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">B</text>
+<rect x="300" y="281" width="26" height="22" rx="11" fill="#0078d4"/>
+<text x="313.0" y="296.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">B</text>
+<text x="450" y="297" font-size="13.5" font-weight="400" fill="#1f2d3d" text-anchor="start">15초</text>
+<text x="610" y="297" font-size="13.5" font-weight="400" fill="#1f2d3d" text-anchor="start">유지</text>
+<text x="780" y="297" font-size="13.5" font-weight="600" fill="#1f2d3d" text-anchor="start">moderate</text>
+<path d="M46 314H914" stroke="#eef2f6"/>
+<text x="52" y="335" font-size="14.5" font-weight="600" fill="#1f2d3d" text-anchor="start">B-지연</text>
+<text x="52" y="352" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">11~13초 요청</text>
+<rect x="214" y="327" width="34" height="22" rx="11" fill="#0078d4"/>
+<text x="231.0" y="342.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">B</text>
+<rect x="300" y="327" width="26" height="22" rx="11" fill="#0078d4"/>
+<text x="313.0" y="342.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">B</text>
+<text x="450" y="343" font-size="13.5" font-weight="400" fill="#1f2d3d" text-anchor="start">14초</text>
+<text x="610" y="343" font-size="13.5" font-weight="600" fill="#c92a2a" text-anchor="start">조사 안 함 ①</text>
+<text x="780" y="343" font-size="13.5" font-weight="600" fill="#1f2d3d" text-anchor="start">moderate</text>
+<path d="M46 360H914" stroke="#eef2f6"/>
+<text x="52" y="381" font-size="14.5" font-weight="600" fill="#1f2d3d" text-anchor="start">B-5xx</text>
+<text x="52" y="398" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">훈련 규칙</text>
+<rect x="214" y="373" width="34" height="22" rx="11" fill="#0078d4"/>
+<text x="231.0" y="388.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">B</text>
+<rect x="300" y="373" width="26" height="22" rx="11" fill="#0078d4"/>
+<text x="313.0" y="388.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">B</text>
+<text x="450" y="389" font-size="13.5" font-weight="400" fill="#1f2d3d" text-anchor="start">13초</text>
+<text x="610" y="389" font-size="13.5" font-weight="600" fill="#c92a2a" text-anchor="start">B로 하향 (오인) ②</text>
+<text x="780" y="389" font-size="13.5" font-weight="600" fill="#1f2d3d" text-anchor="start">moderate 유지</text>
+<path d="M46 406H914" stroke="#eef2f6"/>
+<text x="52" y="427" font-size="14.5" font-weight="600" fill="#1f2d3d" text-anchor="start">C-프로브</text>
+<text x="52" y="444" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">프로브 훈련 규칙</text>
+<rect x="214" y="419" width="34" height="22" rx="11" fill="#2f9e44"/>
+<text x="231.0" y="434.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">C</text>
+<rect x="300" y="419" width="26" height="22" rx="11" fill="#2f9e44"/>
+<text x="313.0" y="434.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">C</text>
+<text x="450" y="435" font-size="13.5" font-weight="400" fill="#1f2d3d" text-anchor="start">15초</text>
+<text x="610" y="435" font-size="13.5" font-weight="400" fill="#1f2d3d" text-anchor="start">유지</text>
+<text x="780" y="435" font-size="13.5" font-weight="600" fill="#1f2d3d" text-anchor="start">minimal</text>
+<path d="M46 452H914" stroke="#eef2f6"/>
+<rect x="38" y="454" width="884" height="42" rx="8" fill="#f5f0fb"/>
+<text x="52" y="473" font-size="14.5" font-weight="600" fill="#1f2d3d" text-anchor="start">오탐 단독</text>
+<text x="52" y="490" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">정상 응답에 울린 규칙</text>
+<rect x="214" y="465" width="34" height="22" rx="11" fill="#0078d4"/>
+<text x="231.0" y="480.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">B</text>
+<rect x="300" y="465" width="26" height="22" rx="11" fill="#0078d4"/>
+<text x="313.0" y="480.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">B</text>
+<text x="450" y="481" font-size="13.5" font-weight="400" fill="#1f2d3d" text-anchor="start">15초</text>
+<text x="610" y="481" font-size="13.5" font-weight="600" fill="#6b3fa0" text-anchor="start">장애 아님</text>
+<text x="780" y="481" font-size="13.5" font-weight="600" fill="#6b3fa0" text-anchor="start">닫기 검토 메모</text>
+<path d="M46 498H914" stroke="#eef2f6"/>
+<rect x="38" y="500" width="884" height="42" rx="8" fill="#f5f0fb"/>
+<text x="52" y="519" font-size="14.5" font-weight="600" fill="#1f2d3d" text-anchor="start">오탐 + 실제</text>
+<text x="52" y="536" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">프로브 + 오탐 규칙</text>
+<rect x="214" y="511" width="34" height="22" rx="11" fill="#e8590c"/>
+<text x="231.0" y="526.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">A</text>
+<rect x="300" y="511" width="26" height="22" rx="11" fill="#2f9e44"/>
+<text x="313.0" y="526.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">C</text>
+<text x="335" y="527" font-size="13" font-weight="600" fill="#4a5a6a" text-anchor="middle">→</text>
+<rect x="344" y="511" width="26" height="22" rx="11" fill="#e8590c"/>
+<text x="357.0" y="526.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">A</text>
+<text x="379" y="527" font-size="13" font-weight="600" fill="#4a5a6a" text-anchor="middle">→</text>
+<rect x="388" y="511" width="26" height="22" rx="11" fill="#2f9e44"/>
+<text x="401.0" y="526.5" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">C</text>
+<text x="450" y="527" font-size="13.5" font-weight="400" fill="#1f2d3d" text-anchor="start">14초 → 격상 13초</text>
+<text x="610" y="527" font-size="13.5" font-weight="600" fill="#6b3fa0" text-anchor="start">오탐만 제외, C</text>
+<text x="780" y="527" font-size="13.5" font-weight="600" fill="#6b3fa0" text-anchor="start">minimal + 메모</text>
+<rect x="950" y="84.0" width="420" height="86.8" rx="12" fill="#fff" stroke="#cbd5e0"/>
+<rect x="950" y="84.0" width="8" height="86.8" rx="4" fill="#1f4e8c"/>
+<text x="976" y="136.4" font-size="24" font-weight="700" fill="#1f4e8c" text-anchor="start">9 / 9</text>
+<text x="1112" y="124.4" font-size="14" font-weight="600" fill="#1f2d3d" text-anchor="start">규칙 Sev대로 바로 Case Open</text>
+<text x="1112" y="145.4" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">critical · moderate · minimal 모두 확인</text>
+<rect x="950" y="180.8" width="420" height="86.8" rx="12" fill="#fff" stroke="#cbd5e0"/>
+<rect x="950" y="180.8" width="8" height="86.8" rx="4" fill="#e8590c"/>
+<text x="976" y="233.20000000000002" font-size="24" font-weight="700" fill="#e8590c" text-anchor="start">4~5초</text>
+<text x="1112" y="221.20000000000002" font-size="14" font-weight="600" fill="#1f2d3d" text-anchor="start">Sev A 경보 → critical</text>
+<text x="1112" y="242.20000000000002" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">B · C는 13~18초 (판정 대기 10초 포함)</text>
+<rect x="950" y="277.6" width="420" height="86.8" rx="12" fill="#fff" stroke="#cbd5e0"/>
+<rect x="950" y="277.6" width="8" height="86.8" rx="4" fill="#0078d4"/>
+<text x="976" y="330.0" font-size="24" font-weight="700" fill="#0078d4" text-anchor="start">3 / 3</text>
+<text x="1112" y="318.0" font-size="14" font-weight="600" fill="#1f2d3d" text-anchor="start">더 높은 Sev 경보 → 같은 Case 격상</text>
+<text x="1112" y="339.0" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">B→A 2회, C→A 1회</text>
+<rect x="950" y="374.4" width="420" height="86.8" rx="12" fill="#fff" stroke="#cbd5e0"/>
+<rect x="950" y="374.4" width="8" height="86.8" rx="4" fill="#6b3fa0"/>
+<text x="976" y="426.79999999999995" font-size="24" font-weight="700" fill="#6b3fa0" text-anchor="start">2 / 2</text>
+<text x="1112" y="414.79999999999995" font-size="14" font-weight="600" fill="#1f2d3d" text-anchor="start">오탐을 Agent가 걸러 사후 반영</text>
+<text x="1112" y="435.79999999999995" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">닫기 검토 메모 1, C 하향 1 (반영 6~8초)</text>
+<rect x="950" y="471.2" width="420" height="86.8" rx="12" fill="#fff" stroke="#cbd5e0"/>
+<rect x="950" y="471.2" width="8" height="86.8" rx="4" fill="#8a97a5"/>
+<text x="976" y="523.6" font-size="24" font-weight="700" fill="#8a97a5" text-anchor="start">80~175초</text>
+<text x="1112" y="511.6" font-size="14" font-weight="600" fill="#1f2d3d" text-anchor="start">경보 → Agent 권고</text>
+<text x="1112" y="532.6" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">13건 중 12건 회신</text>
+<rect x="30" y="574" width="1340" height="62" rx="12" fill="#eef2f6"/>
+<text x="50" y="599" font-size="14" font-weight="700" fill="#c92a2a" text-anchor="start">①</text>
+<text x="70" y="599" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">Agent가 경보를 확인만 하고 조사 스레드를 만들지 않음. Case는 규칙 Sev로 이미 열려 있어 영향 없음 (이전 시험에서도 관찰된 동작)</text>
+<text x="50" y="622" font-size="14" font-weight="700" fill="#c92a2a" text-anchor="start">②</text>
+<text x="70" y="622" font-size="12.5" font-weight="400" fill="#4a5a6a" text-anchor="start">Agent가 경보 등급 [Sev1]을 Case Sev A로 오인. Case Opener가 규칙보다 높지 않은 권고로 보고 B 유지. 시험 중 Skill에 구분을 명시해 이후 재발 없음</text>
 </svg>

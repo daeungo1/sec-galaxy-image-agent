@@ -1,5 +1,5 @@
 {
-  "_readme": "Lab settings of the 2026-12-13 tests in rg-sec-galaxy-image: new Foundry accounts, timers shortened so that a test run takes minutes. The 5-minute dedupe window is shorter than the Sev B window on purpose, so that back-to-back runs each open their own case; deploy.ps1 warns about it.",
+  "_readme": "Lab settings of the 2026-12-13 and 2026-12-14 tests in rg-sec-galaxy-image: new Foundry accounts, timers shortened so that a test run takes minutes. The 5-minute dedupe window is shorter than the Sev B window on purpose, so that back-to-back runs each open their own case; deploy.ps1 warns about it.",
   "options": [1],
   "sevBWindowSec": 480,
   "dedupeMinutes": 5,

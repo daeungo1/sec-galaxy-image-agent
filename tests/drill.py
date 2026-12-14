@@ -311,7 +311,7 @@ def report(since, path=None):
     print("OPENERS")
     for o in sorted(out["openers"], key=lambda o: (o["workflow"], o["fired"])):
         c, s = o["classified"] or {}, o["result"] or {}
-        print(" ", o["workflow"][-4:], o["fired"][11:], o["rule"], "|", o["status"], "|", c.get("sev"), c.get("evidence"), "|", s.get("verdict"), s.get("final"), s.get("caseOutcome"), s.get("followUp"), s.get("followUpOutcome", ""))
+        print(" ", o["workflow"][-4:], o["fired"][11:], o["rule"], "|", o["status"], "|", c.get("sev"), c.get("evidence"), "|", s.get("verdict"), s.get("agentSev"), s.get("final"), s.get("caseOutcome"), s.get("followUp"), s.get("followUpOutcome", ""))
     print("TICKETS")
     for t in sorted(out["tickets"], key=lambda t: (t["workflow"], t["started"])):
         print(" ", t["workflow"][-4:], t["started"][11:], f"+{t['firedToCaseSec']}s", t["action"], t["sev"], t["reason"], t["outcome"], t["status"], t["caseName"], t.get("support") or "")

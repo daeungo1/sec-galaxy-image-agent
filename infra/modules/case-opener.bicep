@@ -1,8 +1,8 @@
 // One response option = two Logic Apps (Consumption).
 //
-//   la-img-opener-opt<N>  Case Opener. Called by the Action Group for every alert. Decides Sev A/B from everything
-//                         still firing in the region, waits for the SRE Agent verdict as the option says, and asks the
-//                         Ticket workflow to open or adjust the case. Runs in parallel, one run per alert.
+//   la-img-opener-opt<N>  Case Opener. Called by the Action Group for every alert. Decides Sev A/B/C from everything
+//                         still firing in the region, waits for the SRE Agent verdict as the option says (option 1: after
+//                         opening the case), and asks the Ticket workflow to open or adjust the case. Runs in parallel, one run per alert.
 //   la-img-ticket-opt<N>  Ticket. One run at a time, so two alerts of one incident cannot open two cases. Its own run
 //                         history is the dedupe ledger. Calls the Azure Support API unless dryRun.
 //

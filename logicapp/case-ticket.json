@@ -21,7 +21,7 @@
           "type": "object",
           "required": ["sev", "region", "reason", "firedAt", "alertId"],
           "properties": {
-            "sev": { "type": "string", "enum": ["A", "B"] },
+            "sev": { "type": "string", "enum": ["A", "B", "C"] },
             "region": { "type": "string" },
             "reason": { "type": "string" },
             "firedAt": { "type": "string" },
@@ -68,8 +68,8 @@
     },
     "Outcome": {
       "type": "Compose",
-      "description": "open: a new case, an escalation to A, or a duplicate. downgrade and review act only on a case open in the window. A failed ledger read opens the case: a duplicate is cheaper than a missed outage.",
-      "inputs": "@if(equals(coalesce(triggerBody()?['action'], 'open'), 'open'), if(empty(body('Case_states')), 'opened', if(and(equals(triggerBody()?['sev'], 'A'), not(startsWith(first(body('Case_states')), 'case:A:'))), 'escalated', 'duplicate')), if(empty(body('Case_states')), 'nothing_to_adjust', if(equals(triggerBody()?['action'], 'review'), 'reviewed', if(startsWith(first(body('Case_states')), 'case:A:'), 'downgraded', 'duplicate'))))",
+      "description": "open: a new case, an escalation to a higher Sev, or a duplicate. downgrade lowers the open case only to a lower Sev; downgrade and review act only on a case open in the window. Sev ranks come from the position in 'CBA'; the current Sev is the letter in the newest case:<sev>: entry. A failed ledger read opens the case: a duplicate is cheaper than a missed outage.",
+      "inputs": "@if(equals(coalesce(triggerBody()?['action'], 'open'), 'open'), if(empty(body('Case_states')), 'opened', if(greater(indexOf('CBA', triggerBody()?['sev']), indexOf('CBA', substring(string(first(body('Case_states'))), 5, 1))), 'escalated', 'duplicate')), if(empty(body('Case_states')), 'nothing_to_adjust', if(equals(triggerBody()?['action'], 'review'), 'reviewed', if(less(indexOf('CBA', triggerBody()?['sev']), indexOf('CBA', substring(string(first(body('Case_states'))), 5, 1))), 'downgraded', 'duplicate'))))",
       "runAfter": { "Case_states": ["Succeeded"] }
     },
     "Case_name": {
@@ -136,7 +136,7 @@
                 "actions": {
                   "Create_support_ticket": {
                     "type": "Http",
-                    "description": "Sev A: critical with 24x7 response (needs contact.phoneNumber). Sev B: moderate.",
+                    "description": "Sev A: critical with 24x7 response (needs contact.phoneNumber). Sev B: moderate. Sev C: minimal.",
                     "inputs": {
                       "method": "PUT",
                       "uri": "@{parameters('arm')}@{substring(parameters('supportScope'), 1)}/providers/Microsoft.Support/supportTickets/@{outputs('Case_name')}",
@@ -145,7 +145,7 @@
                         "properties": {
                           "serviceId": "@parameters('support')?['serviceId']",
                           "problemClassificationId": "@parameters('support')?['problemClassificationId']",
-                          "severity": "@if(equals(triggerBody()?['sev'], 'A'), 'critical', 'moderate')",
+                          "severity": "@if(equals(triggerBody()?['sev'], 'A'), 'critical', if(equals(triggerBody()?['sev'], 'B'), 'moderate', 'minimal'))",
                           "require24X7Response": "@equals(triggerBody()?['sev'], 'A')",
                           "advancedDiagnosticConsent": "Yes",
                           "title": "@{concat(if(empty(parameters('testNote')), '', '[TEST] '), '[Sev ', triggerBody()?['sev'], '] Foundry image model degradation: ', triggerBody()?['region'])}",
@@ -247,12 +247,12 @@
                 "actions": {
                   "Raise_severity": {
                     "type": "Http",
-                    "description": "Azure rejects this once an engineer owns the ticket; the failed run then pages on-call.",
+                    "description": "A later alert of the same incident raised the Sev (C to B, or B or C to A). Azure rejects this once an engineer owns the ticket; the failed run then pages on-call.",
                     "inputs": {
                       "method": "PATCH",
                       "uri": "@{parameters('arm')}@{substring(parameters('supportScope'), 1)}/providers/Microsoft.Support/supportTickets/@{outputs('Case_name')}",
                       "queries": { "api-version": "2024-04-01" },
-                      "body": { "severity": "critical" },
+                      "body": { "severity": "@if(equals(triggerBody()?['sev'], 'A'), 'critical', 'moderate')" },
                       "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
                     },
                     "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } },
@@ -265,12 +265,12 @@
                 "actions": {
                   "Lower_severity": {
                     "type": "Http",
-                    "description": "Option 1: the case opened as A at once; the agent found a partial impact (downgrade), so it continues as B.",
+                    "description": "Option 1: the case opened at the rule Sev at once; the agent verified fewer signals (downgrade), so it continues at that lower Sev.",
                     "inputs": {
                       "method": "PATCH",
                       "uri": "@{parameters('arm')}@{substring(parameters('supportScope'), 1)}/providers/Microsoft.Support/supportTickets/@{outputs('Case_name')}",
                       "queries": { "api-version": "2024-04-01" },
-                      "body": { "severity": "moderate" },
+                      "body": { "severity": "@if(equals(triggerBody()?['sev'], 'B'), 'moderate', 'minimal')" },
                       "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
                     },
                     "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } },
@@ -286,7 +286,7 @@
                       "body": {
                         "properties": {
                           "sender": "@parameters('support')?['contact']?['primaryEmailAddress']",
-                          "subject": "Automated triage: severity lowered to B",
+                          "subject": "@{concat('Automated triage: severity lowered to ', triggerBody()?['sev'])}",
                           "body": "@{concat(parameters('testNote'), if(empty(parameters('testNote')), '', ' '), coalesce(triggerBody()?['summary'], triggerBody()?['reason']))}"
                         }
                       },

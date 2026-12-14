@@ -8,7 +8,7 @@
 //   toOpener  Case Opener only (the case path)
 //   toBoth    Case Opener and on-call e-mail (signals people should see at once)
 //   toPeople  on-call e-mail only (heartbeats and self-checks; never a case)
-// Alert severity (0 = Sev A limit, 1 = Sev B limit) also selects the SRE Agent response plan (Sev0, Sev1).
+// Alert severity (0 or 1) selects the SRE Agent response plan (Sev0, Sev1); the case Sev A/B/C comes from the Case Opener.
 // Every rule is stateful (autoMitigate): it fires once, then resolves when the condition clears.
 metadata description = 'Action groups and alert rules. Rule names are the contract with Case Opener and the SRE response plans.'
 

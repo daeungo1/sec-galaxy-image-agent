@@ -25,9 +25,10 @@
 .PARAMETER TestNote
   Marks real cases as tests: [TEST] in the title and this text first in the description. Leave empty in production.
 .PARAMETER SevBWindowSec
-  Seconds a Sev B signal waits for the SRE Agent before the rules decide. Production 900.
+  Seconds a Sev B or C signal waits for the SRE Agent verdict. Option 1 has opened the case already. Production 900.
 .PARAMETER DedupeMinutes
-  Minutes in which another signal of the same incident joins the open case. Production 60; keep it above the Sev B window.
+  Minutes in which another signal of the same incident joins the open case and the agent verdict can adjust it.
+  Production 60; keep it above the Sev B window.
 .PARAMETER Thresholds
   Overrides of the Sev thresholds, for example @{ throttled = 20; throttledCrit = 50 }.
 .PARAMETER Capacity
@@ -122,10 +123,10 @@ $values.liveOption = $LiveOption
 $values.testNote = $TestNote
 $values.support = $support
 
-# A Sev B signal that waits out its window must still find the Sev A case of the same incident.
-# With a shorter dedupe window it opens a second case (seen in the lab: 5 min dedupe, 8 min Sev B window).
+# The agent verdict (and, in options 2 and 3, a Sev B signal that waits out its window) must still find the open case
+# of the same incident. With a shorter dedupe window a late verdict finds nothing to adjust, or a second case opens.
 if ($values.dedupeMinutes * 60 -le $values.sevBWindowSec) {
-  Write-Warning "dedupeMinutes $($values.dedupeMinutes) is not longer than sevBWindowSec $($values.sevBWindowSec): one incident can open two cases (Sev A, then Sev B at its deadline)."
+  Write-Warning "dedupeMinutes $($values.dedupeMinutes) is not longer than sevBWindowSec $($values.sevBWindowSec): a late agent verdict may not adjust the open case."
 }
 
 # --- Deploy ----------------------------------------------------------------------------------------------------

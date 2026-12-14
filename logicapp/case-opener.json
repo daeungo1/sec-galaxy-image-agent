@@ -56,8 +56,8 @@
         "Correlate_until": { "type": "Compose", "inputs": "@addSeconds(utcNow(), parameters('correlateSec'))", "runAfter": {} },
         "Correlate": {
           "type": "Until",
-          "description": "For correlateSec (90 s), re-read every alert still firing in the region and recompute Sev, so near-simultaneous alerts of one incident are judged together. Stops early at Sev A.",
-          "expression": "@or(equals(variables('sev'), 'A'), greaterOrEquals(ticks(utcNow()), ticks(outputs('Correlate_until'))))",
+          "description": "For correlateSec (90 s), re-read every alert still firing in the region and recompute Sev, so near-simultaneous alerts of one incident are judged together. Stops early at Sev A, and in option 1 at any Sev: the case opens now and a later alert of the same incident escalates it through its own run.",
+          "expression": "@or(equals(variables('sev'), 'A'), and(equals(parameters('option'), 1), not(equals(variables('sev'), 'NONE'))), greaterOrEquals(ticks(utcNow()), ticks(outputs('Correlate_until'))))",
           "limit": { "count": 40, "timeout": "PT10M" },
           "actions": {
             "List_alerts": {
@@ -106,10 +106,10 @@
               "type": "SetVariable",
               "inputs": {
                 "name": "sev",
-                "value": "@{if(or(contains(outputs('Evidence'), 'latencyCrit'), contains(outputs('Evidence'), 'quotaCrit'), greaterOrEquals(length(intersection(union(outputs('Evidence'), if(contains(outputs('Evidence'), 'latencyCrit'), createArray('latency'), json('[]')), if(contains(outputs('Evidence'), 'quotaCrit'), createArray('quota'), json('[]'))), createArray('probe', 'reach', 'platform', 'latency', 'quota'))), 2)), 'A', if(greaterOrEquals(length(intersection(outputs('Evidence'), createArray('platform', 'latency', 'latencyCrit', 'quota', 'quotaCrit'))), 1), 'B', 'NONE'))}"
+                "value": "@{if(or(contains(outputs('Evidence'), 'latencyCrit'), contains(outputs('Evidence'), 'quotaCrit'), greaterOrEquals(length(intersection(union(outputs('Evidence'), if(contains(outputs('Evidence'), 'latencyCrit'), createArray('latency'), json('[]')), if(contains(outputs('Evidence'), 'quotaCrit'), createArray('quota'), json('[]'))), createArray('probe', 'reach', 'platform', 'latency', 'quota'))), 2)), 'A', if(greaterOrEquals(length(intersection(outputs('Evidence'), createArray('platform', 'latency', 'latencyCrit', 'quota', 'quotaCrit'))), 1), 'B', if(greaterOrEquals(length(intersection(outputs('Evidence'), createArray('probe', 'reach'))), 1), 'C', 'NONE')))}"
               },
               "runAfter": { "Evidence": ["Succeeded"], "Set_guids": ["Succeeded"] },
-              "description": "Sev A: a Sev A limit (latencyCrit, quotaCrit), or two different signals among probe, reach, platform, latency and 429. Sev B: platform, latency or 429 alone. Probe or reach alone: no case."
+              "description": "Sev A: a Sev A limit (latencyCrit, quotaCrit), or two different signals among probe, reach, platform, latency and 429. Sev B: platform, latency or 429 alone. Sev C: probe or reach alone. The SRE Agent skill carries the same table; change both together."
             },
             "Not_yet_A": {
               "type": "If",
@@ -136,13 +136,13 @@
         },
         "Needs_handling": {
           "type": "If",
-          "description": "Sev A or B by the rules (option 3 also waits for the agent on signals the rules would ignore).",
+          "description": "Sev A, B or C by the rules (option 3 also waits for the agent on signals the rules would ignore).",
           "expression": "@or(not(equals(variables('sev'), 'NONE')), equals(parameters('option'), 3))",
           "actions": {
             "Fast_path": {
               "type": "Compose",
-              "description": "Option 1 and Sev A: open the case now and use the agent's verdict only afterwards.",
-              "inputs": "@and(equals(parameters('option'), 1), equals(variables('sev'), 'A'))",
+              "description": "Option 1: open the case now at the rule Sev (A, B or C) and apply the agent's verdict only afterwards.",
+              "inputs": "@and(equals(parameters('option'), 1), contains(createArray('A', 'B', 'C'), variables('sev')))",
               "runAfter": {}
             },
             "Open_first": {
@@ -151,11 +151,11 @@
               "actions": {
                 "Open_fast_case": {
                   "type": "Workflow",
-                  "description": "Option 1: open the Sev A case at once.",
+                  "description": "Option 1: open the case at once with the rule Sev.",
                   "inputs": {
                     "host": { "workflow": { "id": "__TICKET_WORKFLOW_ID__" }, "triggerName": "manual" },
                     "body": {
-                      "sev": "A",
+                      "sev": "@variables('sev')",
                       "region": "@outputs('Signal')?['region']",
                       "reason": "fast_path",
                       "firedAt": "@outputs('Essentials')?['firedDateTime']",
@@ -172,8 +172,8 @@
             },
             "Deadline": {
               "type": "Compose",
-              "description": "Measured from the alert firing, not from this run, so queueing cannot extend it.",
-              "inputs": "@addSeconds(outputs('Essentials')?['firedDateTime'], if(equals(variables('sev'), 'B'), parameters('sevBWindowSec'), parameters('sevAWindowSec')))",
+              "description": "Measured from the alert firing, not from this run, so queueing cannot extend it. Sev A uses sevAWindowSec, Sev B and C use sevBWindowSec. In option 1 this only limits how long the open case waits for the agent's verdict.",
+              "inputs": "@addSeconds(outputs('Essentials')?['firedDateTime'], if(contains(createArray('B', 'C'), variables('sev')), parameters('sevBWindowSec'), parameters('sevAWindowSec')))",
               "runAfter": { "Open_first": ["Succeeded"] }
             },
             "Wait_for_agent": {
@@ -234,10 +234,10 @@
                 },
                 "Set_verdict": {
                   "type": "SetVariable",
-                  "description": "Any correlated alert can open the case. Only this alert's own investigation can lower or drop it: an earlier no_case for another alert did not see this evidence.",
+                  "description": "Any correlated alert can confirm the case. Only this alert's own investigation can lower or drop it: an earlier no_case for another alert did not see this evidence. downgrade_b and downgrade_c name the Sev the agent recomputed from the verified signals; plain downgrade means one level lower.",
                   "inputs": {
                     "name": "verdict",
-                    "value": "@{if(contains(join(coalesce(body('Recommendations'), json('[]')), ','), ':open'), 'open', if(contains(coalesce(body('Recommendations'), json('[]')), concat(outputs('Own_guid'), ':downgrade')), 'downgrade', if(contains(coalesce(body('Recommendations'), json('[]')), concat(outputs('Own_guid'), ':no_case')), 'no_case', if(greaterOrEquals(ticks(utcNow()), ticks(outputs('Deadline'))), 'deadline', 'waiting'))))}"
+                    "value": "@{if(contains(join(coalesce(body('Recommendations'), json('[]')), ','), ':open'), 'open', if(contains(coalesce(body('Recommendations'), json('[]')), concat(outputs('Own_guid'), ':downgrade_c')), 'downgrade_c', if(contains(coalesce(body('Recommendations'), json('[]')), concat(outputs('Own_guid'), ':downgrade_b')), 'downgrade_b', if(contains(coalesce(body('Recommendations'), json('[]')), concat(outputs('Own_guid'), ':downgrade')), 'downgrade', if(contains(coalesce(body('Recommendations'), json('[]')), concat(outputs('Own_guid'), ':no_case')), 'no_case', if(greaterOrEquals(ticks(utcNow()), ticks(outputs('Deadline'))), 'deadline', 'waiting'))))))}"
                   },
                   "runAfter": { "Recommendations": ["Succeeded", "Failed", "Skipped"] }
                 },
@@ -277,19 +277,31 @@
               },
               "runAfter": { "Recheck_alerts": ["Succeeded", "Failed", "TimedOut"] }
             },
+            "Advised": {
+              "type": "Compose",
+              "description": "The Sev the agent's verdict points to: downgrade_b and downgrade_c name it, plain downgrade is one level below the rule Sev.",
+              "inputs": "@if(equals(variables('verdict'), 'downgrade_c'), 'C', if(equals(variables('verdict'), 'downgrade_b'), 'B', if(equals(variables('verdict'), 'downgrade'), if(contains(createArray('A', 'NONE'), variables('sev')), 'B', 'C'), variables('sev'))))",
+              "runAfter": { "Still_firing": ["Succeeded"] }
+            },
+            "Agent_sev": {
+              "type": "Compose",
+              "description": "The agent can only lower the rule Sev, never raise it: higher Sev comes from the alert rules firing. Ranks come from the position in 'CBA'.",
+              "inputs": "@if(and(not(equals(variables('sev'), 'NONE')), less(indexOf('CBA', variables('sev')), indexOf('CBA', outputs('Advised')))), variables('sev'), outputs('Advised'))",
+              "runAfter": { "Advised": ["Succeeded"] }
+            },
             "Final": {
               "type": "Compose",
               "description": "Deadline uses the rule result unless every correlated alert already resolved. A failed recheck keeps the rule result.",
-              "inputs": "@if(outputs('Fast_path'), 'ALREADY_OPEN', if(equals(variables('verdict'), 'no_case'), 'NONE', if(equals(variables('verdict'), 'downgrade'), 'B', if(equals(variables('verdict'), 'open'), if(equals(parameters('option'), 3), 'A', variables('sev')), if(and(equals(actions('Recheck_alerts')?['status'], 'Succeeded'), empty(body('Still_firing'))), 'NONE', variables('sev'))))))",
-              "runAfter": { "Still_firing": ["Succeeded"] }
+              "inputs": "@if(outputs('Fast_path'), 'ALREADY_OPEN', if(equals(variables('verdict'), 'no_case'), 'NONE', if(startsWith(variables('verdict'), 'downgrade'), outputs('Agent_sev'), if(equals(variables('verdict'), 'open'), if(equals(parameters('option'), 3), 'A', variables('sev')), if(and(equals(actions('Recheck_alerts')?['status'], 'Succeeded'), empty(body('Still_firing'))), 'NONE', variables('sev'))))))",
+              "runAfter": { "Agent_sev": ["Succeeded"] }
             },
             "Open_after_wait": {
               "type": "If",
-              "expression": "@contains(createArray('A', 'B'), outputs('Final'))",
+              "expression": "@contains(createArray('A', 'B', 'C'), outputs('Final'))",
               "actions": {
                 "Open_case": {
                   "type": "Workflow",
-                  "description": "Open the case decided after the wait (options 2 and 3, and Sev B in option 1).",
+                  "description": "Open the case decided after the wait (options 2 and 3; option 1 has opened it already).",
                   "inputs": {
                     "host": { "workflow": { "id": "__TICKET_WORKFLOW_ID__" }, "triggerName": "manual" },
                     "body": {
@@ -310,23 +322,23 @@
             },
             "Adjust_fast_case": {
               "type": "If",
-              "description": "Option 1 opened the case before the agent answered. Its verdict now lowers the case to B, asks for a closure review, or re-raises a lowered case to A.",
-              "expression": "@and(outputs('Fast_path'), contains(createArray('open', 'downgrade', 'no_case'), variables('verdict')))",
+              "description": "Option 1 opened the case before the agent answered. Its verdict now lowers the case to the Sev of the verified signals, asks for a closure review, or keeps (re-raises) the rule Sev.",
+              "expression": "@and(outputs('Fast_path'), contains(createArray('open', 'downgrade', 'downgrade_b', 'downgrade_c', 'no_case'), variables('verdict')))",
               "actions": {
                 "Adjust_case": {
                   "type": "Workflow",
-                  "description": "Apply the agent's verdict to the case option 1 already opened: lower to B, ask for a closure review, or keep A.",
+                  "description": "Apply the agent's verdict to the case option 1 already opened: lower it, ask for a closure review, or keep the rule Sev.",
                   "inputs": {
                     "host": { "workflow": { "id": "__TICKET_WORKFLOW_ID__" }, "triggerName": "manual" },
                     "body": {
-                      "sev": "@{if(equals(variables('verdict'), 'downgrade'), 'B', 'A')}",
+                      "sev": "@{if(startsWith(variables('verdict'), 'downgrade'), outputs('Agent_sev'), variables('sev'))}",
                       "region": "@outputs('Signal')?['region']",
                       "reason": "@{concat('agent_', variables('verdict'))}",
                       "firedAt": "@outputs('Essentials')?['firedDateTime']",
                       "alertId": "@outputs('Essentials')?['alertId']",
                       "resourceId": "@outputs('Signal')?['resourceId']",
                       "summary": "@{concat('Azure SRE Agent verdict after the case opened: ', variables('verdict'), '. Signals: ', join(outputs('Evidence'), ', '), '. Alert ', outputs('Own_guid'), '.')}",
-                      "action": "@{if(equals(variables('verdict'), 'downgrade'), 'downgrade', if(equals(variables('verdict'), 'no_case'), 'review', 'open'))}"
+                      "action": "@{if(equals(variables('verdict'), 'no_case'), 'review', if(and(startsWith(variables('verdict'), 'downgrade'), not(equals(outputs('Agent_sev'), variables('sev')))), 'downgrade', 'open'))}"
                     }
                   },
                   "runAfter": {}
@@ -343,9 +355,10 @@
                 "ruleSev": "@variables('sev')",
                 "evidence": "@outputs('Evidence')",
                 "verdict": "@variables('verdict')",
+                "agentSev": "@outputs('Agent_sev')",
                 "final": "@outputs('Final')",
                 "caseOutcome": "@coalesce(body('Open_fast_case')?['outcome'], body('Open_case')?['outcome'], 'none')",
-                "followUp": "@if(outputs('Fast_path'), if(equals(variables('verdict'), 'no_case'), 'review_closure', if(equals(variables('verdict'), 'downgrade'), 'review_downgrade', if(equals(variables('verdict'), 'open'), 'retain_case', 'no_timely_advice'))), 'n/a')",
+                "followUp": "@if(outputs('Fast_path'), if(equals(variables('verdict'), 'no_case'), 'review_closure', if(and(startsWith(variables('verdict'), 'downgrade'), not(equals(outputs('Agent_sev'), variables('sev')))), 'review_downgrade', if(startsWith(variables('verdict'), 'downgrade'), 'retain_case', if(equals(variables('verdict'), 'open'), 'retain_case', 'no_timely_advice')))), 'n/a')",
                 "firedAt": "@outputs('Essentials')?['firedDateTime']",
                 "finishedAt": "@utcNow()",
                 "followUpOutcome": "@coalesce(body('Adjust_case')?['outcome'], 'none')"
