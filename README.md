@@ -364,3 +364,45 @@ bash tests/option1-suite.sh ./out 3
 3. **재검증**: 같은 시험 도구로 경보, Case 접수, Agent 권고 시간을 다시 측정
 
 </details>
+
+## 참고 추정치: 월비용
+
+**Flare 1000 PTU를 사용률 60%로 쓸 때, 이 아키텍처가 더하는 비용은 월 약 54만 원입니다.** 모델 PTU 비용(월 약 3~10억 원)에 비하면 0.1% 수준입니다. 단가는 [Azure 소매 가격 API](https://prices.azure.com/api/retail/prices)의 KRW, eastus2 정가(2026-12-14 조회)이고 계약 할인과 VAT는 뺐습니다.
+
+| 구분 | 리소스 | 산정 근거 | 월비용 (원) |
+|---|---|---|---:|
+| 아키텍처 | SRE Agent 상시 비용 | 4 AAU × 730시간 = 2,920 AAU × ₩134.24 ([요금](https://learn.microsoft.com/azure/sre-agent/pricing-billing)) | 391,981 |
+| 아키텍처 | SRE Agent 조사 비용 | 경보 조사 1건 약 12 AAU(문서 예시, GPT 계열) × 월 40건 ≈ 500 AAU | 67,120 |
+| 아키텍처 | 가용성 테스트 (Standard) | 2개 × 5개 위치 × 5분 주기 = 월 87,600회 × ₩0.6712 | 58,797 |
+| 아키텍처 | 로그 경보 | 지연 · 지연 심각 × US/EU = 4개, 1분 주기 × ₩4,027.2 | 16,109 |
+| 아키텍처 | Log Analytics 수집 | 월 약 1.3 GB × ₩3,705 (요청 로그 0.9 GB, 실행 · 가용성 로그 0.4 GB) | 4,817 |
+| 아키텍처 | Logic App (Consumption) | 프로브 월 17,500회, Case Opener · Ticket 경보 100회 가정 ≈ 월 8만 동작 | 2,500 |
+| 아키텍처 | 메트릭 경보 | 18개 중 10개 무료, 8개 × ₩134.24 | 1,074 |
+| 아키텍처 | Blob 보관 | 내보낸 JSON 월 약 2.6 GB × ₩134.24 + Cold 저장 1년 누적 약 31 GB × ₩4.83 | 500 |
+| 아키텍처 | Action Group, Foundry 계정, Log Analytics 작업 영역 | 리소스 자체 비용 없음 (알림은 무료 범위) | 0 |
+| **아키텍처 합계** | | | **약 543,000** |
+| 모델 (참고) | Flare 1000 PTU, Global Provisioned 시간 단위 | ₩1,342.4 × 1000 PTU × 730시간 | 979,952,000 |
+| 모델 (참고) | 같은 PTU, 월 예약 | ₩349,024 × 1000 PTU | 349,024,000 |
+| 모델 (참고) | 같은 PTU, 1년 예약 (월 환산) | ₩3,560,044.8 ÷ 12 × 1000 PTU | 296,670,400 |
+
+- **PTU 요금은 사용률과 무관**: 배포한 PTU만큼 시간 단위로 과금됩니다. 사용률 60%는 요청 수와 로그 양에만 영향을 줍니다. Data Zone Provisioned면 시간 단위 월 1,077,947,200원입니다.
+- **요청 수 가정**: [PTU 산정 문서](https://learn.microsoft.com/azure/foundry/openai/how-to/provisioned-throughput-sizing#estimate-ptus-for-image-model) 기준 1 PTU = 정규화 1,200 TPM입니다. 요청 1건을 텍스트 200 + 이미지 출력 7,024 토큰(문서 예시 크기)으로 잡으면 60%에서 분당 약 17건, 월 약 74만 건입니다. 출력이 작은 이미지(약 300 토큰)라면 월 약 1,600만 건이고, Log Analytics가 월 약 7만 원으로 늘어납니다.
+- **랩 측정값**: 요청 로그 1건 약 1.2 KB, Case Opener 실행 1회 약 95 동작 (2026-12-07~14).
+- **프로브도 PTU를 씁니다**: 5분마다 리전별로 이미지 1장을 만들어 월 약 1.75만 장, 60% 사용량의 약 2.4%입니다. 추가 요금은 없습니다.
+- 빠진 비용: Microsoft Support 계약(Unified 등), 네트워크 전송, 고객이 이미 운영 중인 Log Analytics의 다른 데이터.
+
+<details>
+<summary><b>Log Analytics 3일 보관 + Blob 보관 검토</b></summary>
+
+| 항목 | 내용 |
+|---|---|
+| 3일 보관 | Analytics 테이블은 최소 4일까지만 줄일 수 있습니다 ([보존 문서](https://learn.microsoft.com/azure/azure-monitor/logs/data-retention-configure)) |
+| 비용 효과 | 31일까지는 수집 요금에 포함이라 4일로 줄여도 비용이 같습니다. 비용은 수집량(GB)으로만 정해집니다 |
+| 이 구성의 수집량 | 이미지 생성은 요청 수가 적어 월 약 1.3 GB입니다. 청구 계정의 월 5 GB 무료 범위 안일 수도 있습니다 |
+| 보관 방식 | 30일 보관은 그대로 두고, [데이터 내보내기 규칙](https://learn.microsoft.com/azure/azure-monitor/logs/logs-data-export#pricing-model)(₩134.24/GB, JSON이라 Log Analytics 크기의 약 2배)으로 Blob에 보관. Cold 계층 ₩4.83/GB · 월 |
+| 다른 방법 | 진단 설정에 Storage 대상을 더하면 ₩335.6/GB(Platform Logs)로 내보내기 규칙보다 비쌉니다 |
+| 영향 | 지연 경보(5분 창)와 Agent 조사(경보 직후)는 최근 로그만 씁니다. 30일 보관은 사람이 하는 RCA용입니다 |
+
+Blob 내보내기와 수명 주기 정책은 지금 저장소 코드에 없습니다. 운영 배포 때 추가합니다.
+
+</details>
