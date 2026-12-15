@@ -13,10 +13,13 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 CASE_GROUPS = {"probe", "reach", "platform", "latency", "latencyCrit", "quota", "quotaCrit"}
 CORE_SIGNALS = {"probe", "reach", "5xx", "avr", "dur", "latency", "latcrit", "429", "429crit"}
