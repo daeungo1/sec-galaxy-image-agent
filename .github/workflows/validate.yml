@@ -14,8 +14,12 @@ jobs:
         run: find . -name '*.json' -not -path './.git/*' -print0 | xargs -0 -n1 python3 -m json.tool > /dev/null
       - name: Python and shell
         run: |
-          python3 -m py_compile tests/drill.py
+          python3 -m py_compile tests/drill.py tests/test_contracts.py tests/what_if_replay.py
           bash -n tests/option1-suite.sh
+      - name: Contract tests and What-If replay gate
+        run: |
+          python3 -m unittest -v tests/test_contracts.py
+          python3 tests/what_if_replay.py --check
       - name: Bicep
         run: |
           az bicep install

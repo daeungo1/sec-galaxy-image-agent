@@ -16,6 +16,8 @@ metadata description = 'One response option: the Case Opener decides, the ticket
 
 @allowed([1, 2, 3])
 param option int
+@description('Optional suffix for Active-Active DR workflows (for example "-dr"). Empty for primary.')
+param nameSuffix string = ''
 param location string
 param signals object
 param sevAWindowSec int
@@ -38,13 +40,15 @@ var monitoringContributor = subscriptionResourceId('Microsoft.Authorization/role
 var reader = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'acdd72a7-3385-48ef-bd42-f606fba81ae7')
 var sreReader = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'a4b156ac-253f-4a1a-9851-96d62b71b047')
 var hasAgent = !empty(sreAgentName)
+var ticketName = 'la-img-ticket-opt${option}${nameSuffix}'
+var openerName = 'la-img-opener-opt${option}${nameSuffix}'
 
 resource agent 'Microsoft.App/agents@2025-05-01-preview' existing = if (hasAgent) {
   name: hasAgent ? sreAgentName : 'none'
 }
 
 resource ticket 'Microsoft.Logic/workflows@2019-05-01' = {
-  name: 'la-img-ticket-opt${option}'
+  name: ticketName
   location: location
   tags: tags
   identity: { type: 'SystemAssigned' }
@@ -55,7 +59,7 @@ resource ticket 'Microsoft.Logic/workflows@2019-05-01' = {
     definition: loadJsonContent('../../logicapp/case-ticket.json')
     parameters: {
       arm: { value: arm }
-      selfId: { value: resourceId('Microsoft.Logic/workflows', 'la-img-ticket-opt${option}') }
+      selfId: { value: resourceId('Microsoft.Logic/workflows', ticketName) }
       supportScope: { value: subscription().id }
       service: { value: 'galaxy-image' }
       dryRun: { value: dryRun }
@@ -78,7 +82,7 @@ resource ticketReadsLedger 'Microsoft.Authorization/roleAssignments@2022-04-01' 
 }
 
 resource opener 'Microsoft.Logic/workflows@2019-05-01' = {
-  name: 'la-img-opener-opt${option}'
+  name: openerName
   location: location
   tags: tags
   identity: { type: 'SystemAssigned' }

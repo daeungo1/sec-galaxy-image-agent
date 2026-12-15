@@ -53,10 +53,12 @@
 param(
   [string]$ResourceGroup = 'rg-sec-galaxy-image',
   [string]$Location = 'eastus2',
+  [string]$SecondaryLocation = '',
   [string]$ConfigFile = '',
   [ValidateSet(1, 2, 3)][int[]]$Options = @(1),
   [string]$ModelName = 'gpt-image-2.5-flare',
   [string]$ModelVersion = '2026-09-08',
+  [string]$ProbeDeploymentName = '',
   [string]$NotifyEmail = '',
   [string]$SreAgentName = 'sre-galaxy-image',
   [ValidateSet('', 'us', 'eu')][string]$BrokenProbe = '',
@@ -65,9 +67,13 @@ param(
   [int]$DedupeMinutes = 60,
   [hashtable]$Capacity = @{},
   [hashtable]$Thresholds = @{},
+  [hashtable]$RateThresholds = @{},
   [ValidateSet(0, 1, 2, 3)][int]$LiveOption = 0,
   [string]$SupportFile = '',
   [string]$TestNote = '',
+  [switch]$UseRateAlerts,
+  [switch]$EnableLogArchive,
+  [int]$LogArchiveRetentionDays = 365,
   [switch]$IncludeDrills,
   [switch]$IncludeBaseline,
   [switch]$DisableProbe,
@@ -93,21 +99,27 @@ if ($LiveOption -ne 0) {
 # Each entry: main.bicep parameter = value from this script. 'from' names the script parameter it comes from, so that
 # a value given on the command line wins over the config file, and a default does not.
 $fromScript = [ordered]@{
-  location           = @{ from = 'Location'; value = $Location }
-  options            = @{ from = 'Options'; value = @($Options) }
-  modelName          = @{ from = 'ModelName'; value = $ModelName }
-  modelVersion       = @{ from = 'ModelVersion'; value = $ModelVersion }
-  notifyEmail        = @{ from = 'NotifyEmail'; value = $NotifyEmail }
-  sreAgentName       = @{ from = 'SkipAgent'; value = $SkipAgent ? '' : $SreAgentName }
-  brokenProbe        = @{ from = 'BrokenProbe'; value = $BrokenProbe }
-  includeDrills      = @{ from = 'IncludeDrills'; value = [bool]$IncludeDrills }
-  probeEnabled       = @{ from = 'DisableProbe'; value = -not $DisableProbe }
-  sevAWindowSec      = @{ from = 'Option3WindowSec'; value = @{ '1' = 600; '2' = 300; '3' = $Option3WindowSec } }
-  sevBWindowSec      = @{ from = 'SevBWindowSec'; value = $SevBWindowSec }
-  dedupeMinutes      = @{ from = 'DedupeMinutes'; value = $DedupeMinutes }
-  capacityByRegion   = @{ from = 'Capacity'; value = $Capacity }
-  thresholdOverrides = @{ from = 'Thresholds'; value = $Thresholds }
-  extraOpenerNames   = @{ from = 'IncludeBaseline'; value = @($IncludeBaseline ? 'la-img-html-baseline' : @()) }
+  location               = @{ from = 'Location'; value = $Location }
+  secondaryLocation      = @{ from = 'SecondaryLocation'; value = $SecondaryLocation }
+  options                = @{ from = 'Options'; value = @($Options) }
+  modelName              = @{ from = 'ModelName'; value = $ModelName }
+  modelVersion           = @{ from = 'ModelVersion'; value = $ModelVersion }
+  probeDeploymentName    = @{ from = 'ProbeDeploymentName'; value = $ProbeDeploymentName }
+  notifyEmail            = @{ from = 'NotifyEmail'; value = $NotifyEmail }
+  sreAgentName           = @{ from = 'SkipAgent'; value = $SkipAgent ? '' : $SreAgentName }
+  brokenProbe            = @{ from = 'BrokenProbe'; value = $BrokenProbe }
+  includeDrills          = @{ from = 'IncludeDrills'; value = [bool]$IncludeDrills }
+  probeEnabled           = @{ from = 'DisableProbe'; value = -not $DisableProbe }
+  sevAWindowSec          = @{ from = 'Option3WindowSec'; value = @{ '1' = 600; '2' = 300; '3' = $Option3WindowSec } }
+  sevBWindowSec          = @{ from = 'SevBWindowSec'; value = $SevBWindowSec }
+  dedupeMinutes          = @{ from = 'DedupeMinutes'; value = $DedupeMinutes }
+  capacityByRegion       = @{ from = 'Capacity'; value = $Capacity }
+  thresholdOverrides     = @{ from = 'Thresholds'; value = $Thresholds }
+  useRateAlerts          = @{ from = 'UseRateAlerts'; value = [bool]$UseRateAlerts }
+  rateThresholdOverrides = @{ from = 'RateThresholds'; value = $RateThresholds }
+  enableLogArchive       = @{ from = 'EnableLogArchive'; value = [bool]$EnableLogArchive }
+  logArchiveRetentionDays = @{ from = 'LogArchiveRetentionDays'; value = $LogArchiveRetentionDays }
+  extraOpenerNames       = @{ from = 'IncludeBaseline'; value = @($IncludeBaseline ? 'la-img-html-baseline' : @()) }
 }
 $config = $ConfigFile ? (Get-Content $ConfigFile -Raw | ConvertFrom-Json -AsHashtable) : @{}
 $values = @{}
@@ -133,7 +145,16 @@ if ($values.dedupeMinutes * 60 -le $values.sevBWindowSec) {
 # -WhatIf changes nothing: the resource group and the agent must already exist.
 if (-not $WhatIf) {
   az group create -n $ResourceGroup -l $values.location --tags workload=galaxy-image -o none
-  if (-not $SkipAgent) { & "$PSScriptRoot/deploy-sre-agent.ps1" -ResourceGroup $ResourceGroup -Location $values.location -AgentName $SreAgentName }
+  if (-not $SkipAgent) {
+    $extraScopes = @()
+    if ($values.ContainsKey('regions') -and $values.regions) {
+      foreach ($regionEntry in $values.regions) {
+        if ($regionEntry.accountId) { $extraScopes += [string]$regionEntry.accountId }
+      }
+    }
+    $workspaceScope = $values.ContainsKey('existingWorkspaceId') ? [string]$values.existingWorkspaceId : ''
+    & "$PSScriptRoot/deploy-sre-agent.ps1" -ResourceGroup $ResourceGroup -Location $values.location -AgentName $SreAgentName -AdditionalScopes $extraScopes -WorkspaceScope $workspaceScope
+  }
 }
 
 # Only Azure Monitor Action Groups may call the Case Opener: allow the IPv4 ranges of the ActionGroup service tag.
@@ -148,7 +169,7 @@ try {
   @{ '$schema' = 'https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#'; contentVersion = '1.0.0.0'; parameters = $parameters } |
     ConvertTo-Json -Depth 10 | Set-Content $file
   $verb = $WhatIf ? 'what-if' : 'create'
-  $result = az deployment group $verb -g $ResourceGroup -n galaxy-image -f "$root/infra/main.bicep" -p "@$file" --query ($WhatIf ? '@' : 'properties.{state:provisioningState,accounts:outputs.accountNames.value,tickets:outputs.ticketPrincipals.value}') -o json
+  $result = az deployment group $verb -g $ResourceGroup -n galaxy-image -f "$root/infra/main.bicep" -p "@$file" --query ($WhatIf ? '@' : 'properties.{state:provisioningState,accounts:outputs.accountNames.value,tickets:outputs.ticketPrincipals.value,drTickets:outputs.drTicketPrincipals.value,logArchiveStorage:outputs.logArchiveStorageAccount.value}') -o json
   $result
 }
 finally { Remove-Item $file } # it holds the Support contact
@@ -156,8 +177,13 @@ finally { Remove-Item $file } # it holds the Support contact
 # --- Live option -----------------------------------------------------------------------------------------------
 if ($LiveOption -ne 0 -and -not $WhatIf) {
   # Support tickets live at subscription scope, so this one role cannot be granted from the resource group template.
-  $principal = ($result | ConvertFrom-Json).tickets | Where-Object option -eq $LiveOption | Select-Object -ExpandProperty principalId
+  # Grants the role to both primary and optional Active-Active DR ticket workflows for the live option.
+  $parsed = $result | ConvertFrom-Json
+  $allTickets = @($parsed.tickets) + @($parsed.drTickets)
+  $liveTickets = @($allTickets | Where-Object { $_.option -eq $LiveOption -and $_.principalId })
   $subscription = az account show --query id -o tsv
-  az role assignment create --assignee-object-id $principal --assignee-principal-type ServicePrincipal --role 'Support Request Contributor' --scope "/subscriptions/$subscription" -o none
-  Write-Host "Option $LiveOption opens real Support tickets."
+  foreach ($ticket in $liveTickets) {
+    az role assignment create --assignee-object-id $ticket.principalId --assignee-principal-type ServicePrincipal --role 'Support Request Contributor' --scope "/subscriptions/$subscription" -o none
+  }
+  Write-Host "Option $LiveOption opens real Support tickets ($($liveTickets.Count) ticket workflow(s) authorized)."
 }
