@@ -20,8 +20,10 @@ param accountName string
 param modelName string
 param modelVersion string
 param capacity int
-@description('Model deployment that the app calls. Metric rules and the probe use it.')
+@description('Model deployment that the app calls. Metric rules and (by default) the probe use it.')
 param deploymentName string
+@description('Optional dedicated model deployment for the authenticated probe so high PTU load (HTTP 429) cannot blind probe outage detection. Empty falls back to deploymentName.')
+param probeDeploymentName string = ''
 param workspaceId string
 param appInsightsId string
 param appInsightsLocation string
@@ -35,6 +37,7 @@ var name = useExisting ? last(split(existingAccountId, '/')) : accountName
 var accountId = useExisting ? existingAccountId : account.id
 var host = useExisting && !empty(existingSubdomain) ? existingSubdomain : name
 var endpoint = 'https://${host}.openai.azure.com/'
+var effectiveProbeDeployment = empty(probeDeploymentName) ? deploymentName : probeDeploymentName
 
 // Lab only: a new account with keys off (callers and the probe use Entra ID) and the image model.
 resource account 'Microsoft.CognitiveServices/accounts@2025-06-01' = if (!useExisting) {
@@ -72,7 +75,7 @@ resource probe 'Microsoft.Logic/workflows@2019-05-01' = {
     definition: loadJsonContent('../../logicapp/probe.json')
     parameters: {
       endpoint: { value: probeBroken ? 'https://drill.invalid/' : endpoint }
-      model: { value: deploymentName }
+      model: { value: effectiveProbeDeployment }
       intervalMinutes: { value: probeIntervalMinutes }
     }
   }

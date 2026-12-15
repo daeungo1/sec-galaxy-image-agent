@@ -24,7 +24,7 @@
 | 필드 | 값 |
 |---|---|
 | `sev` | `A`(critical), `B`(moderate), `C`(minimal) |
-| `region`, `alertId`, `firedAt`, `resourceId` | 경보 정보. `firedAt`이 Case 이름(`galaxy-image-<yyyyMMddHHmmss>`)이 됨 |
+| `region`, `alertId`, `firedAt`, `resourceId` | 경보 정보. `region`과 `firedAt`이 Case 이름(`galaxy-image-<region>-<yyyyMMddHHmmss>`)이 됨 |
 | `reason` | `fast_path`, `deadline`, `agent_open`, `agent_downgrade_b`, `agent_downgrade_c`, `agent_no_case` |
 | `summary` | Case 설명에 들어갈 신호 · 권고 요약 |
 | `action` | `open`(기본. 새 Case 또는 더 높은 Sev로 격상), `downgrade`(더 낮은 `sev`로 하향 + 메모), `review`(닫기 검토 메모) |
@@ -33,8 +33,9 @@
 
 ### 중복 차단 장부
 
-Ticket 워크플로는 **자기 실행 기록**을 장부로 씁니다. 성공한 실행의 `clientTrackingId`가 `case:<sev>:<case 이름>`(Case) 또는 `note:<case 이름>`(메모)이고, 중복은 `Cancelled`로 끝나 장부에 남지 않습니다. `dedupeMinutes` 안에 Case가 있으면 새로 열지 않고, 요청 Sev가 더 높으면 격상, `downgrade` 요청이 더 낮으면 하향합니다. Sev 순위는 C < B < A입니다.
+Ticket 워크플로는 **자기 실행 기록**을 리전별 장부로 씁니다. 성공한 실행의 `clientTrackingId`가 `case:<region>:<sev>:<case 이름>`(Case) 또는 `note:<region>:<case 이름>`(메모)이고, 중복은 `Cancelled`로 끝나 장부에 남지 않습니다. 리전별로 분리되어 있어 US와 EU에 동시에 장애가 나도 서로의 Case를 가리지 않습니다. `dedupeMinutes` 안에 같은 리전의 Case가 있으면 새로 열지 않고, 요청 Sev가 더 높으면 격상, `downgrade` 요청이 더 낮으면 하향합니다. Sev 순위는 C < B < A입니다.
 
+- `Case_name`이 `galaxy-image-<region>-<firedAt>`으로 결정론적이라, `secondaryLocation`으로 Active-Active DR 워크플로(`la-img-opener-opt<N>-dr` / `la-img-ticket-opt<N>-dr`)를 함께 켜도 같은 경보에서 Support Case가 2개 열리지 않습니다(`ResourceNameExists` → `Find_ticket` 조회로 수렴).
 - `dedupeMinutes`는 Agent 대기(`sevBWindowSec`)보다 길어야 합니다. 짧으면 늦게 온 Agent 권고가 반영할 Case를 찾지 못합니다(2·3안은 두 번째 Case가 열림). `deploy.ps1`이 경고합니다.
 - 장부 조회가 실패하면 Case를 엽니다. 중복이 장애 누락보다 낫기 때문입니다.
 
@@ -59,5 +60,5 @@ GALAXY_VERDICT_V1:{"alertGuid":"<소문자 GUID>","recommendation":"open|downgra
 | Sev A / B / C | `critical` + 24시간 응답 / `moderate` / `minimal`. critical은 연락처에 전화번호가 없으면 API가 거절 |
 | critical 거절 | 같은 이름으로 `moderate` 접수, 제목에 `[Sev A, filed as B]` 표시 |
 | 접수 응답 지연 | 생성은 비동기라 첫 호출이 실패로 보여도 Case가 있을 수 있음. 최대 6회 조회 후 판단 |
-| 격상 · 하향 | `PATCH severity`. 엔지니어가 맡은 뒤에는 Azure가 거절할 수 있고, 실패한 실행은 담당자 경보로 이어짐 |
+| 격상 · 하향 | `PATCH severity`. 엔지니어가 맡은 뒤 Azure가 거절하면 `communications`에 수동 조치 요청 메모를 남긴 뒤 실행을 `Failed`로 종료해 장부에 거짓 Sev가 남지 않게 하고 담당자 경보(`img-hb-la-img-ticket-*`)를 울림 |
 | 메모 | `communications`에 메모 추가. Case는 닫지 않음 (닫기는 사람이 판단) |

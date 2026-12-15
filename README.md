@@ -308,11 +308,18 @@ bash tests/option1-suite.sh ./out 3
 | 경로 | 내용 |
 |---|---|
 | [config/](config/) | 배포 설정. `production.sample.json`(템플릿), `lab.json`(이번 랩) |
-| [infra/](infra/) | Bicep. `main.bicep`(파라미터 · 신호 맵), `modules/`(엔드포인트, 계정 권한, 경보, Case Opener) |
-| [logicapp/](logicapp/) | Case Opener, Ticket, 프로브 워크플로와 [인터페이스 설명](logicapp/README.md) |
-| [sre-agent/](sre-agent/) | 조사 Agent와 Skill. 고객의 Agent.md, Skill.md를 옮길 위치 |
-| [scripts/](scripts/) | `deploy.ps1`(전체 배포), `deploy-sre-agent.ps1`(Agent, Skill, 대응 계획) |
-| [tests/](tests/) | 시험 도구 `drill.py`, 종합 시험 `option1-suite.sh`, 처음 설계(HTML) 비교용 워크플로 |
+| [infra/](infra/) | Bicep. `main.bicep`(파라미터 · 신호 맵), `modules/`(엔드포인트, 계정 권한, 경보, Case Opener, 선택적 로그 아카이브 `log-archive.bicep`) |
+| [logicapp/](logicapp/) | Case Opener, Ticket(리전별 중복 차단 · PATCH 실패 fallback), 프로브 워크플로와 [인터페이스 설명](logicapp/README.md) |
+| [sre-agent/](sre-agent/) | 조사 Agent와 Skill(근거 우선순위 · Epistemic Empty fail-closed 규칙 포함). 고객의 Agent.md, Skill.md를 옮길 위치 |
+| [scripts/](scripts/) | `deploy.ps1`(전체 배포 · cross-RG Agent RBAC · DR 지원), `deploy-sre-agent.ps1`(Agent, Skill, 대응 계획) |
+| [tests/](tests/) | 시험 도구 `drill.py`, 종합 시험 `option1-suite.sh`, 3-way 계약 테스트 `test_contracts.py`, 오프라인 What-If 리플레이 `what_if_replay.py`, 처음 설계(HTML) 비교용 워크플로 |
+
+**운영 보강 Opt-in 스위치** (기본값은 랩 · 기존 배포와 100% 하위 호환):
+- **Active-Active DR (`secondaryLocation` / `-SecondaryLocation`)**: 보조 리전에 `la-img-opener-opt<N>-dr`, `la-img-ticket-opt<N>-dr`을 추가 배포하고 `ag-img-opener`에 이중화합니다. 결정론적 Case 이름(`galaxy-image-<region>-<firedAt>`)으로 중복 접수를 차단합니다.
+- **비율(%) + 최소 볼륨 경보 (`useRateAlerts` / `-UseRateAlerts`)**: 1000 PTU 등 고트래픽 환경에서 고정 건수 대신 5xx/429 비율(%)과 최소 요청 수(`rateThresholdOverrides`) 기준 KQL 경보를 사용합니다. 적용 전 `python3 tests/what_if_replay.py`로 기존 대비 회귀 0건을 확인합니다.
+- **프로브 전용 배포 분리 (`probeDeploymentName` / `-ProbeDeploymentName`)**: PTU 90% 부하로 429가 잦을 때 프로브가 429를 성공으로 통과시키는 사각지대를 막기 위해 전용 배포를 지정할 수 있습니다.
+- **Cross-RG Foundry 권한 자동 부여**: `regions[].accountId`가 다른 리소스 그룹 · 구독에 있어도 `deploy.ps1`이 `deploy-sre-agent.ps1`에 전달해 SRE Agent에 `Reader` · `Monitoring Reader`와 `managed-resources`를 자동 구성합니다.
+- **Blob 장기 보관 IaC (`enableLogArchive` / `-EnableLogArchive`)**: 공개 접근 차단 · 공유 키 비활성화 · TLS 1.2 Storage, Append Blob 수명 주기 삭제(`logArchiveRetentionDays`), Log Analytics Data Export(`AzureDiagnostics`)를 함께 배포합니다.
 
 **비용**: SRE Agent는 조사하지 않아도 시간당 4 AAU가 과금되며, 중지가 아니라 **삭제해야** 멈춥니다. 프로브는 리전마다 하루 288장의 이미지를 만들며 `-DisableProbe`로 멈출 수 있습니다. 전체 월비용은 [참고 추정치](#참고-추정치-월비용)에 있습니다.
 
@@ -394,7 +401,7 @@ bash tests/option1-suite.sh ./out 3
 <details>
 <summary><b>로그 보관 방안: Log Analytics 30일 + Blob 장기 보관</b></summary>
 
-**Log Analytics는 30일을 그대로 두고, 데이터 내보내기 규칙으로 Blob에 장기 보관하는 방안입니다.** 비용 산정용 가이드이며, 이 저장소 코드에는 포함하지 않았습니다. 운영 배포 때 고객 표준(Storage 정책, 보관 기간)에 맞춰 추가합니다.
+**Log Analytics는 30일을 그대로 두고, 데이터 내보내기 규칙으로 Blob에 장기 보관하는 방안입니다.** `enableLogArchive: true` (또는 `deploy.ps1 -EnableLogArchive -LogArchiveRetentionDays 365`)를 켜면 [log-archive.bicep](infra/modules/log-archive.bicep) 모듈로 자동 배포되며, 기본값은 `false`입니다. 운영 배포 때 고객 표준(Storage 정책, 보관 기간)에 맞춰 활성화합니다.
 
 | 항목 | 내용 |
 |---|---|

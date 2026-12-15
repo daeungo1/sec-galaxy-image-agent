@@ -17,7 +17,9 @@
 param(
   [string]$ResourceGroup = 'rg-sec-galaxy-image',
   [string]$Location = 'eastus2',
-  [string]$AgentName = 'sre-galaxy-image'
+  [string]$AgentName = 'sre-galaxy-image',
+  [string[]]$AdditionalScopes = @(),
+  [string]$WorkspaceScope = ''
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -31,10 +33,24 @@ if ($exists -eq '0') {
     --action-configuration '{identity:system,mode:Review,access-level:Low}' `
     --default-model '{provider:MicrosoftFoundry,name:gpt-5.4}' --grant-access-to-me admin -o none
 }
-# Read-only access to this resource group. In production, add the resource group of the customer's Foundry account.
+# Read-only access to the monitoring resource group plus any existing Foundry accounts (even in other RGs/subscriptions).
 az sre managed-resource grant @common --identity system --scope $scope --roles Reader 'Monitoring Reader' 'Log Analytics Reader' -o none
+$managedScopes = [System.Collections.Generic.List[string]]::new()
+$managedScopes.Add($scope)
+
+$extraScopes = @($AdditionalScopes | Where-Object { $_ -and $_ -ne $scope } | Select-Object -Unique)
+foreach ($extraScope in $extraScopes) {
+  az sre managed-resource grant @common --identity system --scope $extraScope --roles Reader 'Monitoring Reader' -o none
+  if (-not $managedScopes.Contains($extraScope)) { $managedScopes.Add($extraScope) }
+}
+if ($WorkspaceScope -and $WorkspaceScope -ne $scope) {
+  az sre managed-resource grant @common --identity system --scope $WorkspaceScope --roles Reader 'Log Analytics Reader' -o none
+  if (-not $managedScopes.Contains($WorkspaceScope)) { $managedScopes.Add($WorkspaceScope) }
+}
+
+$kgConfig = @{ identity = 'system'; 'managed-resources' = @($managedScopes) } | ConvertTo-Json -Compress
 az sre agent update -g $ResourceGroup -n $AgentName `
-  --knowledge-graph-configuration "{identity:system,managed-resources:[$scope]}" `
+  --knowledge-graph-configuration $kgConfig `
   --incident-management-configuration '{type:AzMonitor,connection-name:azmonitor}' -o none
 
 # Only read commands: in Review mode anything that needs approval stalls the verdict past the deadline.

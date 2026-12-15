@@ -1,6 +1,7 @@
 {
   "_readme": "Copy to config/production.local.json (git-ignored) and fill in. Keys are infra/main.bicep parameters. Every threshold here is a SAMPLE: set it from the customer's Sev definitions and traffic baseline.",
   "location": "eastus2",
+  "secondaryLocation": "",
   "regions": [
     {
       "key": "us",
@@ -16,6 +17,7 @@
     }
   ],
   "deploymentName": "<model deployment name the app calls>",
+  "probeDeploymentName": "",
   "existingWorkspaceId": "",
   "options": [1],
   "sevBWindowSec": 900,
@@ -24,7 +26,9 @@
   "probeIntervalMinutes": 5,
   "includeDrills": false,
   "notifyEmail": "oncall@example.com",
-  "_thresholds": "SAMPLE. Counts are per 5 minutes. Prefer limits derived from production TPS (a 429 share rather than a count).",
+  "enableLogArchive": false,
+  "logArchiveRetentionDays": 365,
+  "_thresholds": "SAMPLE. Fixed-count limits are per 5 minutes. For high-TPS PTU workloads (e.g. 1000 PTU), consider setting useRateAlerts: true and tuning rateThresholdOverrides via tests/what_if_replay.py.",
   "thresholdOverrides": {
     "serverErrors": 0,
     "availabilityPercent": 95,
@@ -34,5 +38,12 @@
     "logP95Ms": 10000,
     "logP95CritMs": 15000,
     "slowRequests": 2
+  },
+  "useRateAlerts": false,
+  "rateThresholdOverrides": {
+    "minRequests": 20,
+    "errorRatePercent": 5,
+    "throttleRatePercent": 5,
+    "throttleCritRatePercent": 15
   }
 }

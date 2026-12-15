@@ -13,7 +13,7 @@ var source = loadJsonContent('case-opener.json')
 var listUri = replace(source.actions.List_alerts.inputs.uri, 'monitorCondition=Fired', 'monitorCondition=Fired&targetResourceGroup=${resourceGroup().name}')
 
 // The document counts rule kinds, not evidence groups.
-var documentKinds = { probe: 'availability', reach: 'availability', latency: 'latency', quota: 'quota' }
+var documentKinds = { probe: 'availability', reach: 'availability', latency: 'latency', latencyCrit: 'latency', quota: 'quota', quotaCrit: 'quota' }
 var documentSignals = toObject(items(signals), s => s.key, s => {
   region: s.value.region
   kind: s.value.group == 'platform' ? (startsWith(s.key, 'img-avr') ? 'foundry_availability' : 'foundry_5xx') : documentKinds[s.value.group]

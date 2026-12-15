@@ -19,6 +19,8 @@ param probeIds array
 param webtestIds array
 param openerNames array
 param ticketNames array
+param drOpenerNames array = []
+param drTicketNames array = []
 param extraOpenerNames array
 param appInsightsId string
 param workspaceId string
@@ -29,9 +31,21 @@ param probeEnabled bool
 
 @description('Thresholds from main.bicep (SAMPLE values).')
 param thresholds object
+@description('Opt-in: replace fixed-count 5xx/429 metric rules with rate (%) + minimum request volume KQL rules.')
+param useRateAlerts bool = false
+@description('Rate and minimum-volume thresholds used when useRateAlerts is true.')
+param rateThresholds object = {
+  minRequests: 20
+  errorRatePercent: 5
+  throttleRatePercent: 5
+  throttleCritRatePercent: 15
+}
 param tags object
 
-resource openers 'Microsoft.Logic/workflows@2019-05-01' existing = [for name in concat(openerNames, extraOpenerNames): { name: name }]
+var allOpenerNames = concat(openerNames, drOpenerNames, extraOpenerNames)
+var allTicketNames = concat(ticketNames, drTicketNames)
+
+resource openers 'Microsoft.Logic/workflows@2019-05-01' existing = [for name in allOpenerNames: { name: name }]
 
 resource notify 'Microsoft.Insights/actionGroups@2023-01-01' = {
   name: 'ag-img-notify'
@@ -51,7 +65,7 @@ resource opener 'Microsoft.Insights/actionGroups@2023-01-01' = {
   properties: {
     groupShortName: 'imgopener'
     enabled: true
-    logicAppReceivers: [for (name, i) in concat(openerNames, extraOpenerNames): {
+    logicAppReceivers: [for (name, i) in allOpenerNames: {
       name: name
       resourceId: openers[i].id
       #disable-next-line use-resource-symbol-reference
@@ -71,16 +85,13 @@ var account = 'Microsoft.CognitiveServices/accounts'
 var workflow = 'Microsoft.Logic/workflows'
 
 // Metric rules per region. Metrics arrive within about a minute, so these are the fastest signals.
-var perRegion = flatten(map(range(0, length(regionKeys)), i => [
+// When useRateAlerts is true, fixed-count img-5xx / img-429 / img-429crit rules are replaced by rate (%) + min-volume
+// KQL rules below using the exact same contract rule names.
+var perRegionBase = flatten(map(range(0, length(regionKeys)), i => [
   {
     name: 'img-probe-${regionKeys[i]}', severity: 0, scope: probeIds[i], namespace: workflow, metric: 'RunsFailed', agg: 'Total', op: 'GreaterThan', threshold: 0
     window: 'PT5M', every: 'PT1M', dimensions: [], actions: toBoth, enabled: true
     description: 'Authenticated image request failed twice in a row from another region.'
-  }
-  {
-    name: 'img-5xx-${regionKeys[i]}', severity: 1, scope: accountIds[i], namespace: account, metric: 'ModelRequests', agg: 'Total', op: 'GreaterThan', threshold: thresholds.serverErrors
-    window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['500', '502', '503', '504'] }], actions: toOpener, enabled: true
-    description: 'Foundry returned HTTP 5xx. One is enough for Sev B.'
   }
   {
     name: 'img-avr-${regionKeys[i]}', severity: 1, scope: accountIds[i], namespace: account, metric: 'ModelAvailabilityRate', agg: 'Average', op: 'LessThan', threshold: thresholds.availabilityPercent
@@ -93,6 +104,19 @@ var perRegion = flatten(map(range(0, length(regionKeys)), i => [
     description: 'End-to-end image request latency above the limit.'
   }
   {
+    name: 'img-hb-probe-${regionKeys[i]}', severity: 1, scope: probeIds[i], namespace: workflow, metric: 'RunsSucceeded', agg: 'Total', op: 'LessThan', threshold: 1
+    window: 'PT15M', every: 'PT5M', dimensions: [], actions: toPeople, enabled: probeEnabled
+    description: 'No successful probe for 15 minutes: stopped, misconfigured, or a real outage that img-probe reports separately.'
+  }
+]))
+
+var perRegionCounts = useRateAlerts ? [] : flatten(map(range(0, length(regionKeys)), i => [
+  {
+    name: 'img-5xx-${regionKeys[i]}', severity: 1, scope: accountIds[i], namespace: account, metric: 'ModelRequests', agg: 'Total', op: 'GreaterThan', threshold: thresholds.serverErrors
+    window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['500', '502', '503', '504'] }], actions: toOpener, enabled: true
+    description: 'Foundry returned HTTP 5xx. One is enough for Sev B.'
+  }
+  {
     name: 'img-429-${regionKeys[i]}', severity: 1, scope: accountIds[i], namespace: account, metric: 'ModelRequests', agg: 'Total', op: 'GreaterThan', threshold: thresholds.throttled
     window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['429'] }], actions: toBoth, enabled: true
     description: 'HTTP 429 above the Sev B limit in 5 minutes. Alone it is Sev B; with latency or an availability signal it is Sev A.'
@@ -102,12 +126,9 @@ var perRegion = flatten(map(range(0, length(regionKeys)), i => [
     window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['429'] }], actions: toBoth, enabled: true
     description: 'HTTP 429 above the Sev A limit in 5 minutes. Sev A on its own.'
   }
-  {
-    name: 'img-hb-probe-${regionKeys[i]}', severity: 1, scope: probeIds[i], namespace: workflow, metric: 'RunsSucceeded', agg: 'Total', op: 'LessThan', threshold: 1
-    window: 'PT15M', every: 'PT5M', dimensions: [], actions: toPeople, enabled: probeEnabled
-    description: 'No successful probe for 15 minutes: stopped, misconfigured, or a real outage that img-probe reports separately.'
-  }
 ]))
+
+var perRegion = concat(perRegionBase, perRegionCounts)
 
 // Lab only (includeDrills). Foundry cannot be made to fail on demand, so drills stand in for the signals:
 //   img-drill-5xx-us   fires on HTTP 400 (send invalid requests) and resolves on its own: the drill for 5xx
@@ -149,7 +170,7 @@ var drills = includeDrills ? [
 ] : []
 
 // Self-checks: a failed Case Opener or Ticket run means the incident must be handled by hand.
-var selfChecks = map(concat(openerNames, ticketNames), name => {
+var selfChecks = map(concat(openerNames, drOpenerNames, allTicketNames), name => {
   name: 'img-hb-${name}', severity: 0, scope: resourceId('Microsoft.Logic/workflows', name), namespace: workflow, metric: 'RunsFailed', agg: 'Total', op: 'GreaterThan', threshold: 0
   window: 'PT5M', every: 'PT1M', dimensions: [], actions: toPeople, enabled: true
   description: 'Case Opener itself failed. Handle the incident manually.'
@@ -247,5 +268,52 @@ resource latencyRules 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [for
       }]
     }
     actions: { actionGroups: [opener.id] }
+  }
+}]
+
+// Opt-in rate (%) + minimum request volume KQL rules for high-TPS production (e.g. 1000 PTU).
+// Uses the exact same rule names as the fixed-count metric rules so signals, Case Opener, and SRE Agent contracts stay unchanged.
+var rateRules = !useRateAlerts ? [] : flatten(map(range(0, length(regionKeys)), i => [
+  {
+    name: 'img-5xx-${regionKeys[i]}', severity: 1, actionGroupIds: [opener.id]
+    description: 'Foundry HTTP 5xx share above ${rateThresholds.errorRatePercent}% with at least ${rateThresholds.minRequests} requests in 5 minutes.'
+    query: 'AzureDiagnostics | where _ResourceId =~ "${accountIds[i]}" and Category == "RequestResponse" | summarize total = count(), matched = countif(toint(ResultSignature) >= 500 and toint(ResultSignature) < 600) | where total >= ${rateThresholds.minRequests} and (100.0 * matched / total) > ${rateThresholds.errorRatePercent}'
+  }
+  {
+    name: 'img-429-${regionKeys[i]}', severity: 1, actionGroupIds: [notify.id, opener.id]
+    description: 'Foundry HTTP 429 share above ${rateThresholds.throttleRatePercent}% with at least ${rateThresholds.minRequests} requests in 5 minutes (Sev B alone; Sev A with another signal).'
+    query: 'AzureDiagnostics | where _ResourceId =~ "${accountIds[i]}" and Category == "RequestResponse" | summarize total = count(), matched = countif(ResultSignature == "429") | where total >= ${rateThresholds.minRequests} and (100.0 * matched / total) > ${rateThresholds.throttleRatePercent}'
+  }
+  {
+    name: 'img-429crit-${regionKeys[i]}', severity: 0, actionGroupIds: [notify.id, opener.id]
+    description: 'Foundry HTTP 429 share above ${rateThresholds.throttleCritRatePercent}% with at least ${rateThresholds.minRequests} requests in 5 minutes (Sev A on its own).'
+    query: 'AzureDiagnostics | where _ResourceId =~ "${accountIds[i]}" and Category == "RequestResponse" | summarize total = count(), matched = countif(ResultSignature == "429") | where total >= ${rateThresholds.minRequests} and (100.0 * matched / total) > ${rateThresholds.throttleCritRatePercent}'
+  }
+]))
+
+resource rateQueryRules 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [for r in rateRules: {
+  name: r.name
+  location: location
+  tags: tags
+  properties: {
+    displayName: r.name
+    description: r.description
+    severity: r.severity
+    enabled: true
+    scopes: [workspaceId]
+    evaluationFrequency: 'PT1M'
+    windowSize: 'PT5M'
+    autoMitigate: true
+    skipQueryValidation: true
+    criteria: {
+      allOf: [{
+        query: r.query
+        timeAggregation: 'Count'
+        operator: 'GreaterThan'
+        threshold: 0
+        failingPeriods: { numberOfEvaluationPeriods: 1, minFailingPeriodsToAlert: 1 }
+      }]
+    }
+    actions: { actionGroups: r.actionGroupIds }
   }
 }]

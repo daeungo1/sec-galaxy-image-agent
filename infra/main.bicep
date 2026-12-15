@@ -20,6 +20,9 @@ metadata description = 'Galaxy Image incident response: Foundry endpoints, signa
 @description('Home region for monitoring, Log Analytics and the Case Opener.')
 param location string = 'eastus2'
 
+@description('Optional secondary region for Active-Active DR Case Opener and Ticket workflows (la-img-opener-opt<N>-dr / la-img-ticket-opt<N>-dr). Empty disables DR.')
+param secondaryLocation string = ''
+
 @description('''Foundry endpoints, one entry per region:
   key         short region key used in rule names (img-429-<key>)
   location    region of the Foundry account
@@ -32,8 +35,11 @@ param regions array = [
   { key: 'eu', location: 'swedencentral', probeFrom: 'eastus2' }
 ]
 
-@description('Model deployment that the app calls. The metric rules and the probe filter on it.')
+@description('Model deployment that the app calls. The metric rules and (by default) the probe filter on it.')
 param deploymentName string = 'galaxy-image'
+
+@description('Optional dedicated model deployment for the authenticated probe so high PTU load (HTTP 429) does not blind probe outage detection. Empty uses deploymentName.')
+param probeDeploymentName string = ''
 
 @description('Lab: model and capacity of the deployment created when a region has no accountId.')
 param modelName string = 'gpt-image-2.5-flare'
@@ -133,6 +139,29 @@ param thresholds object = {
 param thresholdOverrides object = {}
 var limits = union(thresholds, thresholdOverrides)
 
+@description('Opt-in: replace fixed-count 5xx/429 metric alerts with rate (%) + minimum request volume KQL alerts (recommended for high-TPS production such as 1000 PTU).')
+param useRateAlerts bool = false
+
+@description('Default thresholds for rate-based KQL alerts (used only when useRateAlerts is true).')
+param rateThresholds object = {
+  minRequests: 20
+  errorRatePercent: 5
+  throttleRatePercent: 5
+  throttleCritRatePercent: 15
+}
+
+@description('Keys of rateThresholds to override, for example { minRequests: 50, throttleRatePercent: 8 }.')
+param rateThresholdOverrides object = {}
+var rateLimits = union(rateThresholds, rateThresholdOverrides)
+
+@description('Opt-in: deploy hardened Storage Account + Append Blob lifecycle delete + Log Analytics Data Export for long-term AzureDiagnostics retention.')
+param enableLogArchive bool = false
+
+@minValue(7)
+@description('Retention in days for exported Append Blobs when enableLogArchive is true.')
+param logArchiveRetentionDays int = 365
+
+var hasDr = !empty(secondaryLocation) && secondaryLocation != location
 var suffix = uniqueString(resourceGroup().id)
 var tags = { workload: 'galaxy-image', managedBy: 'sec-galaxy-image-agent' }
 
@@ -173,6 +202,7 @@ module endpoints 'modules/endpoint.bicep' = [for r in regions: {
     modelVersion: modelVersion
     capacity: capacityByRegion[?r.key] ?? capacity
     deploymentName: deploymentName
+    probeDeploymentName: probeDeploymentName
     workspaceId: workspaceId
     appInsightsId: appi.id
     appInsightsLocation: location
@@ -237,8 +267,40 @@ module openers 'modules/case-opener.bicep' = [for o in options: {
   }
 }]
 
+module drOpeners 'modules/case-opener.bicep' = [for o in options: if (hasDr) {
+  name: 'case-opener-${o}-dr'
+  params: {
+    option: o
+    nameSuffix: '-dr'
+    location: secondaryLocation
+    signals: signals
+    sevAWindowSec: sevAWindowSec[string(o)]
+    sevBWindowSec: sevBWindowSec
+    dryRun: dryRun && o != liveOption
+    dedupeMinutes: dedupeMinutes
+    testNote: testNote
+    support: support
+    actionGroupRanges: actionGroupRanges
+    sreAgentName: sreAgentName
+    workspaceId: workspaceId
+    tags: tags
+  }
+}]
+
+module logArchive 'modules/log-archive.bicep' = if (enableLogArchive) {
+  name: 'log-archive'
+  params: {
+    location: location
+    workspaceId: workspaceId
+    storageAccountName: 'stimglog${suffix}'
+    retentionDays: logArchiveRetentionDays
+    tags: tags
+  }
+}
+
 module alerts 'modules/alerts.bicep' = {
   name: 'alerts'
+  dependsOn: [drOpeners]
   params: {
     location: location
     regionKeys: map(regions, r => r.key)
@@ -247,6 +309,8 @@ module alerts 'modules/alerts.bicep' = {
     webtestIds: [for (r, i) in regions: endpoints[i].outputs.webtestId]
     openerNames: [for (o, i) in options: openers[i].outputs.openerName]
     ticketNames: [for (o, i) in options: openers[i].outputs.ticketName]
+    drOpenerNames: hasDr ? map(options, o => 'la-img-opener-opt${o}-dr') : []
+    drTicketNames: hasDr ? map(options, o => 'la-img-ticket-opt${o}-dr') : []
     extraOpenerNames: extraOpenerNames
     appInsightsId: appi.id
     workspaceId: workspaceId
@@ -255,6 +319,8 @@ module alerts 'modules/alerts.bicep' = {
     includeDrills: includeDrills
     probeEnabled: probeEnabled
     thresholds: limits
+    useRateAlerts: useRateAlerts
+    rateThresholds: rateLimits
     tags: tags
   }
 }
@@ -262,5 +328,8 @@ module alerts 'modules/alerts.bicep' = {
 output accountNames array = [for (r, i) in regions: endpoints[i].outputs.accountName]
 output endpoints array = [for (r, i) in regions: endpoints[i].outputs.endpoint]
 output signals object = signals
-@description('Ticket workflow identities. deploy.ps1 grants the live one Support Request Contributor on the subscription.')
-output ticketPrincipals array = [for (o, i) in options: { option: o, principalId: openers[i].outputs.ticketPrincipalId }]
+@description('Primary Ticket workflow identities. deploy.ps1 grants the live one Support Request Contributor on the subscription.')
+output ticketPrincipals array = [for (o, i) in options: { option: o, role: 'primary', principalId: openers[i].outputs.ticketPrincipalId }]
+@description('Active-Active DR Ticket workflow identities (empty principalId when secondaryLocation is unset).')
+output drTicketPrincipals array = [for (o, i) in options: { option: o, role: 'dr', principalId: hasDr ? drOpeners[i]!.outputs.ticketPrincipalId : '' }]
+output logArchiveStorageAccount string = enableLogArchive ? logArchive!.outputs.storageAccountName : ''

@@ -15,7 +15,7 @@
     "manual": {
       "type": "Request",
       "kind": "Http",
-      "correlation": { "clientTrackingId": "@{concat(if(equals(triggerBody()?['action'], 'review'), 'note:', concat('case:', triggerBody()?['sev'], ':')), parameters('service'), '-', formatDateTime(triggerBody()?['firedAt'], 'yyyyMMddHHmmss'))}" },
+      "correlation": { "clientTrackingId": "@{concat(if(equals(triggerBody()?['action'], 'review'), concat('note:', toLower(triggerBody()?['region']), ':'), concat('case:', toLower(triggerBody()?['region']), ':', triggerBody()?['sev'], ':')), parameters('service'), '-', toLower(triggerBody()?['region']), '-', formatDateTime(triggerBody()?['firedAt'], 'yyyyMMddHHmmss'))}" },
       "inputs": {
         "schema": {
           "type": "object",
@@ -53,7 +53,7 @@
     },
     "Prior_cases": {
       "type": "Select",
-      "description": "clientTrackingId of each run in the window: case:<sev>:<case name> or note:<case name>.",
+      "description": "clientTrackingId of each run in the window: case:<region>:<sev>:<case name> or note:<region>:<case name>.",
       "inputs": {
         "from": "@if(equals(actions('Ledger')?['status'], 'Succeeded'), body('Ledger')?['value'], json('[]'))",
         "select": "@item()?['properties']?['correlation']?['clientTrackingId']"
@@ -62,20 +62,20 @@
     },
     "Case_states": {
       "type": "Query",
-      "description": "Severity history of the open case, newest first. Review notes do not change it.",
-      "inputs": { "from": "@body('Prior_cases')", "where": "@startsWith(string(item()), 'case:')" },
+      "description": "Severity history of the open case for this region, newest first. Review notes and other regions do not change it.",
+      "inputs": { "from": "@body('Prior_cases')", "where": "@startsWith(string(item()), concat('case:', toLower(triggerBody()?['region']), ':'))" },
       "runAfter": { "Prior_cases": ["Succeeded"] }
     },
     "Outcome": {
       "type": "Compose",
-      "description": "open: a new case, an escalation to a higher Sev, or a duplicate. downgrade lowers the open case only to a lower Sev; downgrade and review act only on a case open in the window. Sev ranks come from the position in 'CBA'; the current Sev is the letter in the newest case:<sev>: entry. A failed ledger read opens the case: a duplicate is cheaper than a missed outage.",
-      "inputs": "@if(equals(coalesce(triggerBody()?['action'], 'open'), 'open'), if(empty(body('Case_states')), 'opened', if(greater(indexOf('CBA', triggerBody()?['sev']), indexOf('CBA', substring(string(first(body('Case_states'))), 5, 1))), 'escalated', 'duplicate')), if(empty(body('Case_states')), 'nothing_to_adjust', if(equals(triggerBody()?['action'], 'review'), 'reviewed', if(less(indexOf('CBA', triggerBody()?['sev']), indexOf('CBA', substring(string(first(body('Case_states'))), 5, 1))), 'downgraded', 'duplicate'))))",
+      "description": "open: a new case, an escalation to a higher Sev, or a duplicate. downgrade lowers the open case only to a lower Sev; downgrade and review act only on a case open in the window for this region. Sev ranks come from the position in 'CBA'; the current Sev is token 2 in the newest case:<region>:<sev>:<caseName> entry. A failed ledger read opens the case: a duplicate is cheaper than a missed outage.",
+      "inputs": "@if(equals(coalesce(triggerBody()?['action'], 'open'), 'open'), if(empty(body('Case_states')), 'opened', if(greater(indexOf('CBA', triggerBody()?['sev']), indexOf('CBA', split(string(first(body('Case_states'))), ':')[2])), 'escalated', 'duplicate')), if(empty(body('Case_states')), 'nothing_to_adjust', if(equals(triggerBody()?['action'], 'review'), 'reviewed', if(less(indexOf('CBA', triggerBody()?['sev']), indexOf('CBA', split(string(first(body('Case_states'))), ':')[2])), 'downgraded', 'duplicate'))))",
       "runAfter": { "Case_states": ["Succeeded"] }
     },
     "Case_name": {
       "type": "Compose",
-      "description": "The oldest run in the window holds the name of the open case.",
-      "inputs": "@if(equals(outputs('Outcome'), 'opened'), concat(parameters('service'), '-', formatDateTime(triggerBody()?['firedAt'], 'yyyyMMddHHmmss')), last(split(last(body('Case_states')), ':')))",
+      "description": "The oldest run for this region in the window holds the name of the open case. Deterministic <service>-<region>-<firedAt> keeps Active-Active DR idempotent.",
+      "inputs": "@if(equals(outputs('Outcome'), 'opened'), concat(parameters('service'), '-', toLower(triggerBody()?['region']), '-', formatDateTime(triggerBody()?['firedAt'], 'yyyyMMddHHmmss')), last(split(last(body('Case_states')), ':')))",
       "runAfter": { "Outcome": ["Succeeded"] }
     },
     "Is_duplicate": {
@@ -247,7 +247,7 @@
                 "actions": {
                   "Raise_severity": {
                     "type": "Http",
-                    "description": "A later alert of the same incident raised the Sev (C to B, or B or C to A). Azure rejects this once an engineer owns the ticket; the failed run then pages on-call.",
+                    "description": "A later alert of the same incident raised the Sev (C to B, or B or C to A). Azure rejects this once an engineer owns the ticket; on failure we post an urgent communication note and terminate as Failed so the ledger is not polluted and on-call is paged.",
                     "inputs": {
                       "method": "PATCH",
                       "uri": "@{parameters('arm')}@{substring(parameters('supportScope'), 1)}/providers/Microsoft.Support/supportTickets/@{outputs('Case_name')}",
@@ -257,6 +257,37 @@
                     },
                     "runtimeConfiguration": { "secureData": { "properties": ["outputs"] } },
                     "runAfter": {}
+                  },
+                  "Note_escalation_fallback": {
+                    "type": "Http",
+                    "description": "Fallback when PATCH severity is rejected (for example after engineer assignment): post an urgent communication requesting manual escalation.",
+                    "inputs": {
+                      "method": "PUT",
+                      "uri": "@{parameters('arm')}@{substring(parameters('supportScope'), 1)}/providers/Microsoft.Support/supportTickets/@{outputs('Case_name')}/communications/@{concat('galaxy-esc-', formatDateTime(utcNow(), 'yyyyMMddHHmmss'))}",
+                      "queries": { "api-version": "2024-04-01" },
+                      "body": {
+                        "properties": {
+                          "sender": "@parameters('support')?['contact']?['primaryEmailAddress']",
+                          "subject": "@{concat('URGENT: Automated escalation to Sev ', triggerBody()?['sev'], ' requires engineer action')}",
+                          "body": "@{concat(parameters('testNote'), if(empty(parameters('testNote')), '', ' '), 'Automated severity PATCH to Sev ', triggerBody()?['sev'], ' was rejected (', coalesce(body('Raise_severity')?['error']?['message'], 'HTTP error'), '). Please escalate this case manually. ', coalesce(triggerBody()?['summary'], triggerBody()?['reason']))}"
+                        }
+                      },
+                      "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
+                    },
+                    "runtimeConfiguration": { "secureData": { "properties": ["inputs", "outputs"] } },
+                    "runAfter": { "Raise_severity": ["Failed", "TimedOut"] }
+                  },
+                  "Escalation_patch_failed": {
+                    "type": "Terminate",
+                    "description": "Fail the run after posting the fallback note so the Succeeded ledger does not record an unapplied Sev and the self-check alert pages on-call.",
+                    "inputs": {
+                      "runStatus": "Failed",
+                      "runError": {
+                        "code": "SeverityEscalationRejected",
+                        "message": "@{coalesce(body('Raise_severity')?['error']?['message'], 'PATCH severity escalation rejected; fallback communication attempted')}"
+                      }
+                    },
+                    "runAfter": { "Note_escalation_fallback": ["Succeeded", "Failed", "TimedOut"] }
                   }
                 }
               },
@@ -265,7 +296,7 @@
                 "actions": {
                   "Lower_severity": {
                     "type": "Http",
-                    "description": "Option 1: the case opened at the rule Sev at once; the agent verified fewer signals (downgrade), so it continues at that lower Sev.",
+                    "description": "Option 1: the case opened at the rule Sev at once; the agent verified fewer signals (downgrade), so it continues at that lower Sev. If PATCH is rejected after engineer assignment, post a fallback note and terminate as Failed so the ledger stays accurate.",
                     "inputs": {
                       "method": "PATCH",
                       "uri": "@{parameters('arm')}@{substring(parameters('supportScope'), 1)}/providers/Microsoft.Support/supportTickets/@{outputs('Case_name')}",
@@ -294,6 +325,37 @@
                     },
                     "runtimeConfiguration": { "secureData": { "properties": ["inputs", "outputs"] } },
                     "runAfter": { "Lower_severity": ["Succeeded"] }
+                  },
+                  "Note_downgrade_fallback": {
+                    "type": "Http",
+                    "description": "Fallback when PATCH severity downgrade is rejected: record the downgrade recommendation as a communication note for the assigned engineer.",
+                    "inputs": {
+                      "method": "PUT",
+                      "uri": "@{parameters('arm')}@{substring(parameters('supportScope'), 1)}/providers/Microsoft.Support/supportTickets/@{outputs('Case_name')}/communications/@{concat('galaxy-dng-', formatDateTime(utcNow(), 'yyyyMMddHHmmss'))}",
+                      "queries": { "api-version": "2024-04-01" },
+                      "body": {
+                        "properties": {
+                          "sender": "@parameters('support')?['contact']?['primaryEmailAddress']",
+                          "subject": "@{concat('Automated triage: requested downgrade to Sev ', triggerBody()?['sev'], ' (engineer action required)')}",
+                          "body": "@{concat(parameters('testNote'), if(empty(parameters('testNote')), '', ' '), 'Automated severity PATCH to Sev ', triggerBody()?['sev'], ' was rejected (', coalesce(body('Lower_severity')?['error']?['message'], 'HTTP error'), '). Please review lowering severity manually. ', coalesce(triggerBody()?['summary'], triggerBody()?['reason']))}"
+                        }
+                      },
+                      "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
+                    },
+                    "runtimeConfiguration": { "secureData": { "properties": ["inputs", "outputs"] } },
+                    "runAfter": { "Lower_severity": ["Failed", "TimedOut"] }
+                  },
+                  "Downgrade_patch_failed": {
+                    "type": "Terminate",
+                    "description": "Fail the run after posting the fallback note so the Succeeded ledger does not record an unapplied lower Sev and the self-check alert pages on-call.",
+                    "inputs": {
+                      "runStatus": "Failed",
+                      "runError": {
+                        "code": "SeverityDowngradeRejected",
+                        "message": "@{coalesce(body('Lower_severity')?['error']?['message'], 'PATCH severity downgrade rejected; fallback communication attempted')}"
+                      }
+                    },
+                    "runAfter": { "Note_downgrade_fallback": ["Succeeded", "Failed", "TimedOut"] }
                   }
                 }
               },
