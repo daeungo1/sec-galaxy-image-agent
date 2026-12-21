@@ -8,8 +8,9 @@
   2. Deploys infra/main.bicep: endpoints and probes, alert rules, Case Opener and Ticket workflows.
   3. With -LiveOption, grants that option's Ticket workflow Support Request Contributor on the subscription,
      so that it opens real Azure Support cases. Without it every option stays in DRY_RUN.
-  Case reports go to Slack when the config sets slackChannel and -NotifyFile gives the bot token; DRY_RUN decisions
-  are reported too, marked [DRY_RUN], so the team can compare them with real incidents before going live.
+  Case reports go to Slack when the config sets slackChannel and -NotifyFile gives the bot token, and by e-mail when
+  -NotifyFile lists emails (Office 365 Outlook connection, authorized once in the portal). DRY_RUN decisions are
+  reported too, marked [DRY_RUN], so the team can compare them with real incidents before going live.
 
   Settings come from three places, later ones winning:
     defaults in infra/main.bicep  <  -ConfigFile (JSON, keys are main.bicep parameter names)  <  parameters given here
@@ -25,7 +26,7 @@
 .PARAMETER SupportFile
   JSON with serviceId, problemClassificationId and contact (support.example.json). Never commit the real file.
 .PARAMETER NotifyFile
-  JSON with slackBotToken and optional webhooks (notify.example.json). Never commit the real file.
+  JSON with slackBotToken, webhooks and emails, all optional (notify.example.json). Never commit the real file.
 .PARAMETER TestNote
   Marks real cases as tests: [TEST] in the title and this text first in the description. Leave empty in production.
 .PARAMETER SevBWindowSec
@@ -133,6 +134,7 @@ $values.testNote = $TestNote
 $values.support = $support
 $values.notify = $notify
 if ($values.slackChannel -and -not $notify.slackBotToken) { Write-Warning 'slackChannel is set but -NotifyFile has no slackBotToken: every Slack report will fail.' }
+if ($notify.emails -and -not $values.ContainsKey('emailReports')) { $values.emailReports = $true } # recipients listed: create the mail connection
 
 # The agent verdict (and, in options 2 and 3, a Sev B signal that waits out its window) must still find the open case
 # of the same incident. With a shorter dedupe window a late verdict finds nothing to adjust, or a second case opens.
@@ -167,7 +169,17 @@ try {
   $result = az deployment group $verb -g $ResourceGroup -n galaxy-image -f "$root/infra/main.bicep" -p "@$file" --query ($WhatIf ? '@' : 'properties.{state:provisioningState,accounts:outputs.accountNames.value,tickets:outputs.ticketPrincipals.value}') -o json
   $result
 }
-finally { Remove-Item $file } # it holds the Support contact and the Slack token
+finally { Remove-Item $file } # it holds the Support contact, the Slack token and the report addresses
+
+# --- E-mail connection -----------------------------------------------------------------------------------------
+# An Office 365 Outlook connection is created unauthorized. Someone with a mailbox authorizes it once; mails are then
+# sent from that mailbox. Until then every e-mail report fails (self-check img-hb-la-img-notify).
+if ($values.emailReports -and -not $WhatIf) {
+  $mail = az resource show -g $ResourceGroup --resource-type Microsoft.Web/connections -n office365-img-notify --query 'properties.overallStatus' -o tsv
+  if ($mail -ne 'Connected') {
+    Write-Warning "E-mail reports need a one-time sign-in: Azure portal > $ResourceGroup > API connection office365-img-notify > Edit API connection > Authorize > Save."
+  }
+}
 
 # --- Live option -----------------------------------------------------------------------------------------------
 if ($LiveOption -ne 0 -and -not $WhatIf) {

@@ -23,7 +23,7 @@
 | Agent 대기, 중복 차단 | 설정 파일 `sevBWindowSec`, `dedupeMinutes` | 운영 900초, 60분. 중복 차단이 대기보다 길어야 함 |
 | 프로브 | 설정 파일 `probeEnabled`, `probeIntervalMinutes` | 요청 내용(프롬프트, 크기)은 [probe.json](../logicapp/probe.json)의 `Generate` |
 | 담당자 알림 | `-NotifyEmail`, [alerts.bicep](../infra/modules/alerts.bicep)의 `notify` | 이메일 외 SMS, 음성, ITSM 웹훅은 `notify`에 수신자 추가 |
-| Case 보고 (Slack, 웹후크) | 설정 파일 `slackChannel`, `notify.local.json`(`-NotifyFile`) | [notify.example.json](../notify.example.json)을 복사. Slack 봇 토큰(`chat:write`)과 텍스트 웹후크(Google Chat 등). 문구는 [notifier.json](../logicapp/notifier.json) `Headline`, `Details`. 커밋 금지 |
+| Case 보고 (Slack, 메일, 웹후크) | 설정 파일 `slackChannel`, `notify.local.json`(`-NotifyFile`) | [notify.example.json](../notify.example.json)을 복사. Slack 봇 토큰(`chat:write`), 메일 수신자 `emails`(배포 후 Outlook 연결 한 번 승인), 텍스트 웹후크(Google Chat 등). 문구는 [notifier.json](../logicapp/notifier.json) `Headline`, `Details`. 커밋 금지 |
 | Support 연락처 | `support.local.json` | [support.example.json](../support.example.json)을 복사. Sev A(critical)는 전화번호 필수. 커밋 금지 |
 | Case 이름 접두사 | [case-opener.bicep](../infra/modules/case-opener.bicep)의 `service` | `galaxy-image-<리전>-<시각>` 형식 |
 | 태그 | [main.bicep](../infra/main.bicep)의 `tags` | 고객 Azure Policy가 요구하는 태그 |
@@ -36,9 +36,9 @@
 1. **fork와 설정 파일**: `config/production.sample.json`을 `config/production.local.json`으로 복사합니다. `*.local.*`은 `.gitignore`에 있어 커밋되지 않습니다.
 2. **환경 값**: `regions[].accountId`, `deploymentName`, `existingWorkspaceId`, `notifyEmail`을 채웁니다.
 3. **Sev 기준**: 숫자만 바꾸면 `thresholdOverrides`로 충분합니다. 조합(예: "2종 동시면 Sev A")을 바꾸면 [3장](#3-함께-바꿔야-하는-곳)의 Sev 표 3곳을 함께 고칩니다.
-4. **Support 연락처와 보고 채널**: `support.local.json`을 만듭니다. `serviceId`와 `problemClassificationId`는 `az support services list`로 찾습니다. Slack 보고를 쓰면 `notify.local.json`과 설정 파일 `slackChannel`도 채웁니다(봇을 채널에 초대).
+4. **Support 연락처와 보고 채널**: `support.local.json`을 만듭니다. `serviceId`와 `problemClassificationId`는 `az support services list`로 찾습니다. Slack 보고를 쓰면 `notify.local.json`과 설정 파일 `slackChannel`도 채웁니다(봇을 채널에 초대). 메일 보고는 `notify.local.json`의 `emails`만 채우고, 첫 배포 뒤 API 연결 `office365-img-notify`를 승인합니다(보내는 메일함은 공용 · 서비스 메일함 권장).
 5. **변경 미리 보기**: `./scripts/deploy.ps1 -ConfigFile ./config/production.local.json -WhatIf`
-6. **DRY_RUN 배포**: `-LiveOption` 없이 배포합니다. Case는 열리지 않고 판단만 Ticket 실행 기록에 남습니다(`Record_dry_run`). Slack을 켰으면 판단이 `[DRY_RUN]` 보고로 올라와 실제 장애와 비교할 수 있습니다.
+6. **DRY_RUN 배포**: `-LiveOption` 없이 배포합니다. Case는 열리지 않고 판단만 Ticket 실행 기록에 남습니다(`Record_dry_run`). Slack · 메일을 켰으면 판단이 `[DRY_RUN]` 보고로 올라와 실제 장애와 비교할 수 있습니다.
 7. **실제 Case 배포**: 판단이 맞으면 `-LiveOption 1 -SupportFile ./support.local.json`으로 다시 배포합니다.
 
 ## 3. 함께 바꿔야 하는 곳
@@ -113,7 +113,7 @@
 
 ## 6. 공유 · 배포 전 확인
 
-- **비밀값**: `support.local.json`, `notify.local.json`, `config/*.local.json`은 커밋하지 않습니다. 전화번호, Slack 토큰, 웹후크 URL, 구독 ID, Case 번호가 저장소에 없는지 확인합니다.
+- **비밀값**: `support.local.json`, `notify.local.json`, `config/*.local.json`은 커밋하지 않습니다. 전화번호, Slack 토큰, 웹후크 URL, 보고 메일 주소, 구독 ID, Case 번호가 저장소에 없는지 확인합니다.
 - **CI**: [validate.yml](../.github/workflows/validate.yml)이 JSON, Python, shell, Bicep, PowerShell 문법과 [계약 테스트](../tests/test_contracts.py)(3장의 약속이 서로 맞는지)를 검사합니다.
 - **What-If**: 운영 리소스 그룹에는 `-WhatIf`로 변경 내용을 먼저 봅니다.
 - **비용**: SRE Agent는 조사하지 않아도 과금되고, 삭제해야 멈춥니다. 월비용은 [README 참고 추정치](../README.md#참고-추정치-월비용)에 있습니다.

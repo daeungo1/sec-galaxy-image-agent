@@ -5,7 +5,11 @@ and, for the Slack checks, slackChannel set and notify.local.json pointing at la
 A second webhook with a broken signature checks that a failed webhook keeps the run and the Slack thread.
 No alerts fire, no image is generated and no Support case is filed.
 
-  python tests/lab-harness/scenarios.py            run the scenarios and check every outcome and Slack message
+  python tests/lab-harness/scenarios.py               run the scenarios and check every outcome and Slack message
+  python tests/lab-harness/scenarios.py --real-slack  same, with notify.local.json holding a real bot token (no
+                                                      slackApi): Slack is checked from the Notifier run history
+                                                      (Slack answered ok, one thread per case), and people read the
+                                                      channel. Webhooks are checked only if they point at the mock.
 
 Scenarios, in order, within one dedupe window:
   1 us C open            opened      first report in the channel, webhook
@@ -25,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -46,7 +51,18 @@ def http(method, url, body=None, auth=True):
     if auth:
         headers["Authorization"] = "Bearer " + TOKEN
     data = None if body is None else json.dumps(body).encode()
-    with urllib.request.urlopen(urllib.request.Request(url, data, headers, method=method), timeout=240) as r:
+    # Reads are retried on a dropped connection. Posts are not: a repeated scenario step would change the ledger.
+    for attempt in range(3 if method == "GET" else 1):
+        try:
+            return _send(urllib.request.Request(url, data, headers, method=method))
+        except (ConnectionError, TimeoutError, urllib.error.URLError):
+            if attempt == 2 or method != "GET":
+                raise
+            time.sleep(5)
+
+
+def _send(request):
+    with urllib.request.urlopen(request, timeout=240) as r:
         text = r.read().decode("utf-8")
         return json.loads(text) if text else {}
 
@@ -104,6 +120,7 @@ def main():
 
     # Slack: what the mock received, in order (the Notifier runs one at a time).
     time.sleep(40)
+    real_slack = "--real-slack" in sys.argv
     roots, msgs = {}, []
     for r in runs("la-img-slack-mock", since):
         got = action_output("la-img-slack-mock", r["name"], "Received")
@@ -112,9 +129,10 @@ def main():
             msgs.append((got, reply.get("body", {}) if reply else {}))
     slack = [(m, rep) for m, rep in msgs if m["method"] == "chat.postMessage"]
     hooks = [m for m, _ in msgs if m["method"] == "webhook"]
-    print(f"slack messages {len(slack)} (expected 6), webhooks {len(hooks)} (expected 3)")
-    failures += len(slack) != 6 or len(hooks) != 3
-    for m, rep in slack:
+    print(f"slack messages {'(real Slack, see below)' if real_slack else len(slack)} (expected 6), webhooks {len(hooks)} (expected 3)")
+    # With real Slack the webhooks may point elsewhere (or nowhere): check them only when the mock got some.
+    failures += (not real_slack and len(slack) != 6) or (len(hooks) != 3 and not (real_slack and not hooks))
+    for m, rep in ([] if real_slack else slack):
         b = m["body"]
         region = b["metadata"]["event_payload"]["region"]
         if "thread_ts" not in b:
@@ -132,6 +150,22 @@ def main():
             failures += 1
         print(f"  {region} {where}: {b['text'].splitlines()[0]}")
     notifier_runs = runs("la-img-notify", since)
+    if real_slack:
+        # Every run that got here posted and Slack answered ok (Slack_ok). One thread per case: the first report of a
+        # case has no thread to reply to (Thread is empty) and every later report returns the same threadTs.
+        threads = {}
+        for r in notifier_runs:
+            case = r["properties"].get("correlation", {}).get("clientTrackingId")
+            ts = (r["properties"].get("outputs") or {}).get("threadTs", {}).get("value")
+            parent = action_output("la-img-notify", r["name"], "Thread")
+            first = case not in threads
+            where = "channel" if not parent else "thread"
+            if not ts or (first and parent) or (not first and ts != threads[case]):
+                failures += 1
+                where += " WRONG THREAD"
+            threads.setdefault(case, ts)
+            print(f"  {case} {where} ts={ts}")
+        failures += len(notifier_runs) != 6
     notifier_failed = [r["name"] for r in notifier_runs if r["properties"]["status"] != "Succeeded"]
     if notifier_failed:
         failures += 1

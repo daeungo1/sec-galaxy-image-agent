@@ -1,7 +1,10 @@
 // Notifier: reports every case decision to Slack and to text webhooks (for example a Google Chat space).
 //
-//   la-img-notify    Called by each Ticket workflow after a decision (opened, escalated, downgraded, reviewed, and
-//                    "confirmed" when the agent keeps the Sev). Answers at once, then posts. Runs one at a time.
+//   la-img-notify          Called by each Ticket workflow after a decision (opened, escalated, downgraded, reviewed,
+//                          and "confirmed" when the agent keeps the Sev). Answers at once, then reports. One at a time.
+//   office365-img-notify   Office 365 Outlook API connection for e-mail reports (only with emailReports). Someone with
+//                          a mailbox authorizes it once in the portal (API connection > Edit API connection >
+//                          Authorize); mails are then sent from that mailbox. CUSTOMIZE: use a shared or service mailbox.
 //
 // Case-to-thread map: the Notifier's own run history, like the Ticket ledger. Each run is tracked by the case name and
 // returns the Slack thread ts as its output, so the next report of the case finds the thread. No storage account: an
@@ -12,6 +15,8 @@
 // reports to people; the Ticket workflow and its dedupe ledger are not affected.
 //
 // Identity and roles: Reader on itself (reads its run history). This template.
+// Why the Outlook connector for e-mail: Azure Communication Services Email is retiring (no Email on resources created
+// after 2026-10-23), and Microsoft Graph sendMail needs a tenant-wide application permission.
 //
 // CUSTOMIZE: report text lives in logicapp/notifier.json (Headline, Details). A Slack receiver for thread mentions
 // (comment, Sev change) is the next stage; the message metadata (event_type galaxy_case) already names the case.
@@ -25,12 +30,25 @@ param slackChannel string
 param notify object
 @description('Per region key: location, account, deployment, model, version.')
 param serviceInfo object
+@description('Create the Office 365 Outlook connection for e-mail reports. Recipients come from notify.emails.')
+param emailReports bool = false
 param testNote string
 param workspaceId string
 param tags object
 
 var name = 'la-img-notify'
 var arm = environment().resourceManager
+var office365Api = subscriptionResourceId('Microsoft.Web/locations/managedApis', location, 'office365')
+
+resource office365 'Microsoft.Web/connections@2016-06-01' = if (emailReports) {
+  name: 'office365-img-notify'
+  location: location
+  tags: tags
+  properties: {
+    displayName: 'Galaxy Image case reports'
+    api: { id: office365Api }
+  }
+}
 var reader = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'acdd72a7-3385-48ef-bd42-f606fba81ae7')
 
 resource notifier 'Microsoft.Logic/workflows@2019-05-01' = {
@@ -50,6 +68,9 @@ resource notifier 'Microsoft.Logic/workflows@2019-05-01' = {
       notify: { value: notify }
       serviceInfo: { value: serviceInfo }
       testNote: { value: testNote }
+      '$connections': {
+        value: emailReports ? { office365: { connectionId: office365.id, connectionName: office365.name, id: office365Api } } : {}
+      }
     }
   }
 }
@@ -73,3 +94,4 @@ resource notifierRunLogs 'Microsoft.Insights/diagnosticSettings@2021-05-01-previ
 
 output notifierId string = notifier.id
 output notifierName string = notifier.name
+output emailConnectionName string = emailReports ? office365.name : ''

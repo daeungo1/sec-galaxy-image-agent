@@ -104,13 +104,16 @@ param actionGroupRanges array
 @description('On-call e-mail address. Empty disables e-mail.')
 param notifyEmail string = ''
 
-// CUSTOMIZE: case reports (modules/notifier.bicep). The token and webhook URLs come from notify.local.json.
+// CUSTOMIZE: case reports (modules/notifier.bicep). The token, webhook URLs and e-mail addresses come from notify.local.json.
 @description('Slack channel ID for case reports (first report in the channel, later ones in its thread). Empty: no Slack.')
 param slackChannel string = ''
 
 @secure()
-@description('slackBotToken, optional slackApi { base, queries, authHeader } (lab mock only) and webhooks (text webhooks such as Google Chat). notify.example.json.')
+@description('slackBotToken, optional slackApi { base, queries, authHeader } (lab mock only), webhooks (text webhooks such as Google Chat) and emails (report recipients). notify.example.json.')
 param notify object = {}
+
+@description('E-mail case reports through an Office 365 Outlook connection (authorize it once after the first deployment). Recipients: notify.emails. deploy.ps1 turns this on when notify.local.json lists emails.')
+param emailReports bool = false
 
 @description('Name of the Azure SRE Agent in this resource group. Empty means no agent: every option falls back to its deadline.')
 param sreAgentName string = ''
@@ -282,6 +285,7 @@ module notifier 'modules/notifier.bicep' = {
     location: location
     slackChannel: slackChannel
     notify: notify
+    emailReports: emailReports
     serviceInfo: serviceInfo
     testNote: testNote
     workspaceId: workspaceId

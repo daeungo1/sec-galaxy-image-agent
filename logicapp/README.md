@@ -1,12 +1,12 @@
 # Logic App 워크플로
 
-**경보를 받아 Sev를 판정하고, Support Case를 열고, 그 결과를 Slack에 보고하는 네 워크플로입니다.** 정의 파일은 Bicep이 그대로 읽어 배포합니다(`loadJsonContent`). 각 단계의 `description`은 Logic Apps 디자이너에도 보입니다.
+**경보를 받아 Sev를 판정하고, Support Case를 열고, 그 결과를 Slack과 메일로 보고하는 네 워크플로입니다.** 정의 파일은 Bicep이 그대로 읽어 배포합니다(`loadJsonContent`). 각 단계의 `description`은 Logic Apps 디자이너에도 보입니다.
 
 | 파일 | 리소스 | 역할 | 동시 실행 |
 |---|---|---|---|
 | [case-opener.json](case-opener.json) | `la-img-opener-opt<N>` | 경보마다 Sev 판정, Agent 권고 대기, Ticket 호출. 해소된 경보 닫기 | 병렬 (경보당 1 실행) |
 | [case-ticket.json](case-ticket.json) | `la-img-ticket-opt<N>` | 중복 차단, Support Case 생성 · 격상 · 하향 · 메모 | 1개씩 |
-| [notifier.json](notifier.json) | `la-img-notify` | 결정마다 Slack(첫 보고는 채널, 이후는 스레드)과 텍스트 웹후크로 보고. Case는 바꾸지 않음 | 1개씩 |
+| [notifier.json](notifier.json) | `la-img-notify` | 결정마다 Slack(첫 보고는 채널, 이후는 스레드), 메일, 텍스트 웹후크로 보고. Case는 바꾸지 않음 | 1개씩 |
 | [probe.json](probe.json) | `la-img-probe-<region>` | 반대 리전에서 실제 이미지 요청 (관리 ID) | 일정 주기 |
 
 ## Case Opener 처리 순서
@@ -77,8 +77,9 @@ Ticket은 결정을 응답한 뒤 Notifier를 부릅니다. Notifier는 먼저 �
 - **Slack**: Case의 첫 보고는 채널에, 이후 보고는 그 스레드에 답글로 갑니다. 격상은 채널에도 보입니다(`reply_broadcast`).
 - **Case ↔ 스레드 연결**: Ticket 장부처럼 Notifier **자기 실행 기록**을 씁니다. 실행마다 `clientTrackingId`가 Case 이름이고 출력 `threadTs`에 스레드 ts를 남겨, 다음 보고가 이를 찾아 답글을 답니다. Storage 계정이 없어서 Storage 공용 네트워크를 막는 Azure Policy가 있어도 동작합니다(Consumption Logic App은 사설 Storage에 닿지 못함).
 - **메시지 metadata**: `event_type: galaxy_case`, `caseName`, `region`, `sev`. 다음 단계의 Slack 수신기(스레드 멘션으로 코멘트·Sev 변경)가 이 값으로 Case를 찾습니다.
+- **메일**: `notify.emails`가 있고 Office 365 Outlook 연결(`office365-img-notify`)이 있으면 결정마다 보냅니다. 제목은 결정 + Case 이름이라 받은편지함에서 Case별로 찾기 쉽고, Sev A 열기 · 격상은 중요도 높음입니다. 연결은 배포 후 메일함 소유자가 포털에서 한 번 승인합니다(API 연결 > API 연결 편집 > 권한 부여 > 저장). 메일은 그 메일함에서 나갑니다.
 - **웹후크**: `opened`, `escalated`만 `{"text": ...}`로 보냅니다(Google Chat 공간, Slack incoming webhook).
-- **비밀값**: 봇 토큰과 웹후크 URL은 `notify` SecureObject로만 들어오고, HTTP 입력은 secureData라 실행 기록에 남지 않습니다.
+- **비밀값**: 봇 토큰, 웹후크 URL, 메일 주소는 `notify` SecureObject로만 들어오고, HTTP · 메일 입력은 secureData라 실행 기록에 남지 않습니다.
 
 ## Custom 지점
 
@@ -88,7 +89,7 @@ JSON에는 주석을 쓸 수 없어서, 각 단계의 뜻은 `description`(디�
 |---|---|---|
 | Sev 조합 (어떤 증거 그룹이면 A · B · C) | case-opener.json `Set_sev` | [main.bicep](../infra/main.bicep) 신호 맵, [SKILL.md](../sre-agent/skills/image-incident-triage/SKILL.md) 2장 |
 | Case 제목 · 설명 | case-ticket.json `Create_support_ticket`, `Create_fallback_ticket`의 `title`, `description`, 모델 정보는 `Model_facts` | 없음 |
-| Slack · 웹후크 보고 문구 | notifier.json `Headline`, `Details` | 없음 |
+| Slack · 메일 · 웹후크 보고 문구 | notifier.json `Headline`, `Details`. 메일 제목 · 중요도는 `Send_email` | 없음 |
 | Support 심각도 매핑 (A critical, B moderate, C minimal) | case-ticket.json `Create_support_ticket`, `Raise_severity`, `Lower_severity` | Sev 표 문서 |
 | 프로브 요청 (프롬프트, 크기, 품질) | probe.json `Generate`, `Generate_again` | 없음. 요청 1건마다 이미지 1장 과금 |
 | Agent 권고 대기 주기 | case-opener.json `Poll_delay` (10초) | 없음 |

@@ -9,7 +9,7 @@
 | [modules/account-access.bicep](modules/account-access.bicep) | Foundry 계정의 진단 설정, 프로브 권한. 계정이 있는 리소스 그룹에 배포 | 진단 로그 범주 |
 | [modules/alerts.bicep](modules/alerts.bicep) | Action Group 2개, 메트릭 · 로그 · 가용성 경보, 비율 경보(`useRateAlerts`), 자체 감시 규칙 | 규칙 추가 · 변경, 알림 수신자 |
 | [modules/case-opener.bicep](modules/case-opener.bicep) | 대응안 하나: Case Opener + Ticket 워크플로, 관리 ID 권한, 실행 기록 전송 | Case 이름 접두사, 워크플로 이름 |
-| [modules/notifier.bicep](modules/notifier.bicep) | `la-img-notify`(Slack · 웹후크 보고). Case ↔ 스레드 연결은 자기 실행 기록이라 Storage 없음 | 보고 채널 |
+| [modules/notifier.bicep](modules/notifier.bicep) | `la-img-notify`(Slack · 메일 · 웹후크 보고), 메일용 Office 365 Outlook 연결 `office365-img-notify`(`emailReports`일 때만). Case ↔ 스레드 연결은 자기 실행 기록이라 Storage 없음 | 보고 채널 |
 
 ## 배포 흐름
 

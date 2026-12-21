@@ -16,13 +16,18 @@
       "type": "SecureObject",
       "defaultValue": {},
       "metadata": {
-        "description": "slackBotToken, optional slackApi { base, queries, authHeader } (lab mock only) and webhooks (text webhooks such as Google Chat). Secure: never shown in run history."
+        "description": "slackBotToken, optional slackApi { base, queries, authHeader } (lab mock only), webhooks (text webhooks such as Google Chat) and emails (report recipients). Secure: never shown in run history."
       }
     },
     "serviceInfo": {
       "type": "Object",
       "defaultValue": {},
       "metadata": { "description": "Per region key: location, account, deployment, model, version. Shown in every report." }
+    },
+    "$connections": {
+      "type": "Object",
+      "defaultValue": {},
+      "metadata": { "description": "API connections. office365 (Office 365 Outlook) sends the e-mail reports; empty when e-mail reports are off (notifier.bicep)." }
     },
     "testNote": {
       "type": "String",
@@ -113,6 +118,32 @@
       },
       "else": { "actions": {} },
       "runAfter": { "Details": ["Succeeded"] }
+    },
+    "To_email": {
+      "type": "If",
+      "description": "E-mail reports through the Office 365 Outlook connector: every decision, to the addresses in notify.emails. A failed send fails this action, which the self-check rule reports (ActionsFailed), but not the run.",
+      "expression": "@and(greater(length(coalesce(parameters('notify')?['emails'], json('[]'))), 0), not(empty(parameters('$connections')?['office365'])))",
+      "actions": {
+        "Send_email": {
+          "type": "ApiConnection",
+          "description": "CUSTOMIZE: subject and body. The subject leads with the decision so the inbox shows it; Sev A openings and escalations are sent as High importance. The case name in every subject keeps one case's mails together in a search.",
+          "inputs": {
+            "host": { "connection": { "name": "@parameters('$connections')['office365']['connectionId']" } },
+            "method": "post",
+            "path": "/v2/Mail",
+            "body": {
+              "To": "@{join(parameters('notify')?['emails'], ';')}",
+              "Subject": "@{concat(outputs('Headline'), ' | ', triggerBody()?['caseName'])}",
+              "Body": "@{concat('<p><b>', replace(replace(replace(outputs('Headline'), '&', '&amp;'), '<', '&lt;'), '>', '&gt;'), '</b></p><p>', replace(replace(replace(replace(outputs('Details'), '&', '&amp;'), '<', '&lt;'), '>', '&gt;'), decodeUriComponent('%0A'), '<br>'), '</p><p style=\"color:#5b6b7c\">Galaxy Image incident response (Notifier). The case itself is in Azure Support; this mail is a report only.</p>')}",
+              "Importance": "@{if(and(equals(triggerBody()?['sev'], 'A'), contains(createArray('opened', 'escalated'), triggerBody()?['outcome'])), 'High', 'Normal')}"
+            }
+          },
+          "runtimeConfiguration": { "secureData": { "properties": ["inputs"] } },
+          "runAfter": {}
+        }
+      },
+      "else": { "actions": {} },
+      "runAfter": { "To_webhooks": ["Succeeded", "Failed", "Skipped"] }
     },
     "To_slack": {
       "type": "If",
@@ -216,7 +247,7 @@
         }
       },
       "else": { "actions": {} },
-      "runAfter": { "To_webhooks": ["Succeeded", "Failed", "Skipped"] }
+      "runAfter": { "To_email": ["Succeeded", "Failed", "Skipped"] }
     }
   },
   "outputs": {

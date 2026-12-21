@@ -32,7 +32,7 @@ sec-galaxy-image-agent/
 ├─ tests/         계약 테스트(CI), 랩 시험 도구 (drill.py, lab-harness, 처음 설계 비교) → tests/README.md
 ├─ docs/          아키텍처 · 흐름 SVG, 검증 기록, Custom 가이드                       → docs/README.md
 ├─ support.example.json   Support 연락처 템플릿 (support.local.json으로 복사, 커밋 금지)
-└─ notify.example.json    Slack 토큰 · 웹후크 템플릿 (notify.local.json으로 복사, 커밋 금지)
+└─ notify.example.json    Slack 토큰 · 웹후크 · 보고 메일 주소 템플릿 (notify.local.json으로 복사, 커밋 금지)
 ```
 
 ## 1. 아키텍처 설계안
@@ -47,7 +47,7 @@ sec-galaxy-image-agent/
 | 판정 | **Case Opener**: 같은 리전 경보를 묶어 Sev A/B/C 결정, 바로 Case Open | Logic App, Custom |
 | 재검증 | **Azure SRE Agent**: Alert Rule과 같은 Sev 표로 실제 신호인지 확인하고 권고 회신 | 제품 기본, 지침 · Skill Custom |
 | 접수 | **Ticket**: Support Case 생성 · Sev 조정 · 메모, 리전별 중복 차단 | Logic App, Custom |
-| 보고 | **Notifier**: 결정마다 Slack에 보고 (Case 첫 보고는 채널, 이후는 스레드), Google Chat 등 웹후크 | Logic App, Custom |
+| 보고 | **Notifier**: 결정마다 Slack(Case 첫 보고는 채널, 이후는 스레드)과 메일(Office 365 Outlook 연결)로 보고, Google Chat 등 웹후크 | Logic App, Custom |
 
 <details>
 <summary><b>구성요소 상세 (10개)</b></summary>
@@ -59,7 +59,7 @@ sec-galaxy-image-agent/
 | 3 | 메트릭 | Foundry 요청 결과(5xx, 429, 가용률)와 ①② 결과. 수집 지연 보통 1분 이내 | Azure Monitor Metrics | 기본 기능 |
 | 4 | 로그 | Foundry 진단 로그로 지연(p95)과 원인 분석, Case Opener · Ticket 판단 기록 보존 | Log Analytics Workspace | 기본 기능 (진단 설정) |
 | 5 | 경보 통합 | 메트릭 · 로그 경보를 1분마다 평가해 전달 | Azure Monitor 경보 규칙, Action Group | 기본 기능 (규칙 설정) |
-| 6 | 담당자 알림 | 메일, SMS, 음성 / Case 보고: 모델 정보와 Support 요청 번호를 담아 Slack 채널에 첫 보고, 격상 · 하향 · Agent 확인은 같은 스레드에. 열기 · 격상은 텍스트 웹후크(Google Chat 등)에도 | Action Group / Logic App (Notifier) | 기본 기능 / **Custom** |
+| 6 | 담당자 알림 | 메일, SMS, 음성 / Case 보고: 모델 정보와 Support 요청 번호를 담아 Slack 채널에 첫 보고, 격상 · 하향 · Agent 확인은 같은 스레드에. 같은 보고를 메일로도(Sev A 열기 · 격상은 중요도 높음). 열기 · 격상은 텍스트 웹후크(Google Chat 등)에도 | Action Group / Logic App (Notifier) | 기본 기능 / **Custom** |
 | 7 | Case Opener | 같은 리전의 경보를 묶어 Sev A/B/C 판정, 즉시 ⑨로. Agent 권고는 열린 Case에 사후 반영. 해소된 경보 정리 | Logic App (Consumption) | **Custom** |
 | 8 | 재검증 · RCA | 경보를 직접 받아 읽기 전용으로 조사. Alert Rule과 같은 Sev 표로 실제 신호만 남겨 Sev를 다시 계산하고 권고(`open`, `downgrade_b`, `downgrade_c`, `no_case`)를 회신 | Azure SRE Agent | 제품 기본, Skill · Response plan **Custom** |
 | 9 | Ticket | Support Case 접수, 리전별 중복 차단, Sev 격상 · 하향(엔지니어가 맡아 거절되면 메모로 대신하고 담당자 경보), 닫기 검토 메모 | Logic App (Consumption) | **Custom** |
@@ -160,7 +160,7 @@ sec-galaxy-image-agent/
 | 3. 재검증 | 신호마다 실제인지 확인하고, 실제 신호만으로 같은 표에서 Sev를 다시 계산 | SRE Agent |
 | 4. 사후 반영 | 같은 Sev는 유지, 낮은 Sev는 하향 + 메모, 실제 신호가 없으면 닫기 검토 메모 | Ticket |
 | 격상 | 같은 장애의 다음 경보가 더 높은 Sev로 판정되면 같은 Case를 격상 | Case Opener, Ticket |
-| 5. 보고 | 열기 · 격상 · 하향 · 닫기 검토 · Agent 확인마다 Slack 스레드에 보고. DRY_RUN 판단도 `[DRY_RUN]`으로 보고 | Notifier |
+| 5. 보고 | 열기 · 격상 · 하향 · 닫기 검토 · Agent 확인마다 Slack 스레드와 메일로 보고. DRY_RUN 판단도 `[DRY_RUN]`으로 보고 | Notifier |
 
 | Sev | 조건 (5분, 같은 리전, Sample) | Case |
 |---|---|---|
@@ -240,7 +240,7 @@ Ticket 워크플로가 Azure Support API로 연 Case의 접수 메일입니다.
 | 판단 기록을 Log Analytics에 보존 | Alert Rule 추가 · 변경 |
 | 관리 ID와 최소 권한 | Agent 판단 규칙 (고객 Agent.md, Skill.md) |
 | DRY_RUN → 실제 Case 단계 전환 | Case 내용, 알림 채널, 연락처 |
-| Slack 보고, 비율 경보, 계약 테스트(CI) | Slack 채널, 비율 기준값 |
+| Slack · 메일 보고, 비율 경보, 계약 테스트(CI) | Slack 채널, 보고 메일 주소, 비율 기준값 |
 
 **적용 순서**
 
@@ -262,9 +262,10 @@ Ticket 워크플로가 Azure Support API로 연 Case의 접수 메일입니다.
 | 판단 기록 보존 | Case Opener · Ticket 실행 기록을 Log Analytics로 전송 (누가 언제 무엇을 판단했는지) |
 | 최소 권한 | 모든 워크플로가 관리 ID. 경보 조회 · 닫기는 리소스 그룹 범위, Support는 Ticket 워크플로 하나만 구독 범위 |
 | 안전한 전환 | 기본 DRY_RUN(판단만 기록) → `-LiveOption 1`로 실제 Case. 랩 전용 훈련 규칙은 기본 제외 |
-| 설정 분리 | 기본값 < 설정 파일(`-ConfigFile`) < 명령줄. 연락처는 `support.local.json`, Slack 토큰은 `notify.local.json`, 모두 커밋 제외 |
+| 설정 분리 | 기본값 < 설정 파일(`-ConfigFile`) < 명령줄. 연락처는 `support.local.json`, Slack 토큰 · 보고 메일 주소는 `notify.local.json`, 모두 커밋 제외 |
 | Agent 읽기 범위 | 설정 파일의 고객 Foundry 계정과 작업 영역에 읽기 권한을 자동 부여 (다른 구독 가능) |
 | Case 보고 | Slack 채널 첫 보고 + 스레드 갱신. Case ↔ 스레드 연결은 Notifier 실행 기록이라 Storage가 필요 없음 (Storage 공용 네트워크 차단 정책에도 동작) |
+| 메일 보고 | Office 365 Outlook 연결. Azure Communication Services Email은 2026-10-23 이후 만든 리소스에서 쓸 수 없어(서비스 종료 예정) 제외. 연결은 메일함 소유자가 포털에서 한 번 승인 |
 | 계약 테스트 | 경보 이름 ↔ 신호 맵 ↔ Case Opener ↔ Skill이 어긋나면 CI가 실패 ([test_contracts.py](tests/test_contracts.py)) |
 
 **바꿀 것**
@@ -407,7 +408,7 @@ bash tests/option1-suite.sh ./out 3
 | 가용성 테스트 (Standard) | 2개 × 5개 위치 × 5분 주기 = 월 87,600회 × ₩0.6712 | 59,000 |
 | Blob 장기 보관 | 내보내기 월 70 GB × ₩134.24 + 1년 누적 840 GB × ₩24.70 + 쓰기 트랜잭션 | 36,000 |
 | 로그 경보 | 지연 · 지연 심각 × US/EU = 4개, 1분 주기 × ₩4,027.2 | 17,000 |
-| Logic App (Consumption) | 프로브 월 17,500회 + 경보 월 500회 가정 ≈ 월 15만 동작. Notifier는 경보 수만큼이라 1,000원 미만 | 10,000 |
+| Logic App (Consumption) | 프로브 월 17,500회 + 경보 월 500회 가정 ≈ 월 15만 동작. Notifier(메일 커넥터 포함)는 경보 수만큼이라 1,000원 미만 | 10,000 |
 | 메트릭 경보 | 18개 중 10개 무료, 8개 × ₩134.24 | 2,000 |
 | Action Group, Foundry 계정, Log Analytics 작업 영역 | 리소스 자체 비용 없음 (이메일 · 웹훅 알림은 무료 범위) | 0 |
 | 소계 | | 982,000 |

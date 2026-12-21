@@ -23,4 +23,4 @@
 | `useRateAlerts`, `rateThresholdOverrides` | 5xx · 429를 건수 대신 비율(%)과 최소 요청 수로 판정 | true, 고객 트래픽 기준 |
 | `slackChannel` | Case 보고 Slack 채널 ID | `C0123456789` |
 
-Support 연락처와 Slack 토큰 · 웹후크는 여기에 넣지 않고 `support.local.json`(`-SupportFile`), `notify.local.json`(`-NotifyFile`)으로 따로 넘깁니다.
+Support 연락처와 Slack 토큰 · 웹후크 · 보고 메일 주소는 여기에 넣지 않고 `support.local.json`(`-SupportFile`), `notify.local.json`(`-NotifyFile`)으로 따로 넘깁니다.

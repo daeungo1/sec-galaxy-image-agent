@@ -340,9 +340,27 @@ class NotifierTests(unittest.TestCase):
         self.assertEqual(each["actions"]["Post_webhook"]["runtimeConfiguration"]["secureData"]["properties"], ["inputs"])
         # A failed webhook must not fail the run, or its threadTs output (the Slack thread) is lost.
         self.assertNotIn("Terminate", json.dumps(actions["To_webhooks"]))
-        self.assertIn("Failed", actions["To_slack"]["runAfter"]["To_webhooks"])
+        self.assertIn("Failed", actions["To_email"]["runAfter"]["To_webhooks"])
+        self.assertIn("Failed", actions["To_slack"]["runAfter"]["To_email"])
         alerts = (ROOT / "infra/modules/alerts.bicep").read_text(encoding="utf-8")
         self.assertIn("namespace: workflow, metric: 'ActionsFailed'", alerts)
+
+    def test_email_report_is_optional_and_hides_addresses(self) -> None:
+        email = self.notifier["actions"]["To_email"]
+        # Off unless both the recipients and the Outlook connection exist.
+        self.assertIn("parameters('notify')?['emails']", email["expression"])
+        self.assertIn("parameters('$connections')?['office365']", email["expression"])
+        send = email["actions"]["Send_email"]
+        self.assertEqual(send["type"], "ApiConnection")
+        self.assertEqual(send["inputs"]["path"], "/v2/Mail")
+        self.assertEqual(send["runtimeConfiguration"]["secureData"]["properties"], ["inputs"])
+        self.assertEqual(self.notifier["parameters"]["$connections"]["defaultValue"], {})
+        bicep = (ROOT / "infra/modules/notifier.bicep").read_text(encoding="utf-8")
+        self.assertIn("if (emailReports)", bicep)
+        self.assertIn("'office365'", bicep)
+        # No real address in the committed example.
+        example = (ROOT / "notify.example.json").read_text(encoding="utf-8")
+        self.assertIn("@example.com", example)
 
     def test_notifier_checks_slack_ok_and_keeps_the_thread(self) -> None:
         slack = self.notifier["actions"]["To_slack"]["actions"]

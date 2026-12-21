@@ -29,6 +29,8 @@ $q = ($cb.queries.PSObject.Properties | ForEach-Object { "$($_.Name)=$([uri]::Es
 python tests/lab-harness/scenarios.py
 ```
 
+**실제 Slack 채널로 시험**: `notify.local.json`에서 `slackApi`를 빼고 실제 봇 토큰(`xoxb-…`, `chat:write`)을 넣은 뒤, `slackChannel`에 실제 채널 ID를 넣어 배포합니다(봇을 채널에 초대). 확인은 `python tests/lab-harness/scenarios.py --real-slack`으로 합니다. Slack 쪽은 대역 대신 Notifier 실행 기록(Slack 응답 `ok`, Case마다 스레드 하나)으로 확인하고, 메시지는 채널에서 눈으로 봅니다. 웹후크는 대역을 가리킬 때만 확인합니다.
+
 ## 시나리오와 기대 결과
 
 | # | 요청 | 결과 | Slack |
