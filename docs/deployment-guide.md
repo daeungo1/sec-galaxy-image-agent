@@ -8,8 +8,10 @@
 >    - 2-1. 담당자 메일 · SMS · 음성은 배포 설정의 `onCall`. 재배포해도 유지됨
 > 3. **Alert rule**: 리전마다 규칙 9개 + 자체 감시. 기본 임계값은 Sample이라 고객 Sev 기준으로 바꿈 ([4장](#4-alert-rule))
 >    - 3-1. 규칙마다 Case Opener로 가는지, 담당자에게도 가는지가 정해져 있음
-> 4. **연락 대상 3종**: 담당자(경보 알림), Microsoft Support 연락처(Case에 기록), Case 보고 채널(Slack · 메일 · 웹후크) ([5장](#5-연락-대상))
-> 5. **순서**: 미리 보기 → DRY_RUN(Case 없이 판단만 기록) → 며칠 관찰 → 실제 Case(`-LiveOption 1`)
+> 4. **연락 대상 3종**: 담당자(경보 알림), Microsoft Support 연락처(Case에 기록), Case 보고 채널 ([5장](#5-연락-대상))
+>    - 4-1. Case 보고 채널은 Slack. 메일 · 웹후크는 보조 채널
+> 5. **SRE Agent 필수**: 지침(`INSTRUCTIONS.md`)과 Skill로 모든 Case Sev를 재검증. 사람이 정한 Sev도 같은 규칙으로 재검증
+> 6. **순서**: 미리 보기 → DRY_RUN(Case 없이 판단만 기록) → 며칠 관찰 → 실제 Case(`-LiveOption 1`)
 
 > [!NOTE]
 > Sev 기준과 임계값은 검증용 Sample입니다. 고객의 장애 등급, 실제 트래픽, 연락 체계에 맞춰 다시 정한 뒤 운영에 씁니다.
@@ -40,7 +42,7 @@
 | 경보 규칙 | `img-*` | [4장](#4-alert-rule) |
 | Application Insights | `appi-galaxy-image` | 가용성 테스트(키 없이 401 확인) |
 | Log Analytics | `law-galaxy-image` | `existingWorkspaceId`가 비었을 때만 생성 |
-| SRE Agent | `sre-galaxy-image` | 경보 재검증, 지침 · Skill · 대응 계획 포함. 조사하지 않아도 과금 |
+| SRE Agent | `sre-galaxy-image` | **필수.** 경보마다 Case Sev 재검증. 지침([INSTRUCTIONS.md](../sre-agent/agents/INSTRUCTIONS.md)) · Skill · 대응 계획 포함. 조사하지 않아도 과금 |
 | Outlook 연결 | `office365-img-notify` | 메일 보고를 켤 때만 |
 | 고객 Foundry 계정 쪽 | 진단 설정 `to-law`, 프로브 관리 ID 역할 | 지연 경보용 로그, 프로브 요청 권한 |
 
@@ -58,7 +60,7 @@ Copy-Item notify.example.json notify.local.json   # Case 보고를 쓸 때만
 |---|---|---|
 | `config/production.local.json` | `regions[].accountId`, `deploymentName`, `existingWorkspaceId`, `onCall`, `thresholdOverrides` | 키 설명은 [config/README.md](../config/README.md) |
 | `support.local.json` | `serviceId`, `problemClassificationId`, `contact` | 실제 Case 단계에서만 씀. Sev A는 전화번호가 없으면 moderate로 열림 |
-| `notify.local.json` | `slackBotToken`, `emails`, `webhooks` (모두 선택) | Slack은 배포 설정의 `slackChannel`도 필요 |
+| `notify.local.json` | `slackBotToken`(Case 보고 채널), `emails`, `webhooks`(보조) | Slack은 배포 설정의 `slackChannel`도 필요. 봇을 아직 만들지 않았으면 비워 두고 나중에 넣어 재배포 |
 
 ### 3-2. 미리 보기
 
@@ -77,7 +79,7 @@ az group create -n <리소스 그룹> -l <리전>
 ./scripts/deploy.ps1 -ResourceGroup <리소스 그룹> -ConfigFile ./config/production.local.json -NotifyFile ./notify.local.json
 ```
 
-- 배포 스크립트가 SRE Agent를 만들고, 설정의 Foundry 계정과 작업 영역에 Agent 읽기 권한을 줍니다.
+- 배포 스크립트가 SRE Agent를 만들고 지침 · Skill · 대응 계획을 올립니다. 설정의 Foundry 계정과 작업 영역에는 Agent 읽기 권한을 줍니다. `-SkipAgent`는 미리 보기용이며, 빼고 배포하면 Case를 아무도 재검증하지 않습니다.
 - 메일 보고를 켰으면 경고 안내대로 포털에서 Outlook 연결을 한 번 승인합니다.
 - 경고가 나오면 그대로 두지 말고 확인합니다. 예: 담당자 수신자 없음, Slack 토큰 없음.
 
@@ -88,7 +90,7 @@ az group create -n <리소스 그룹> -l <리전>
 | 담당자 알림 | 포털 `ag-img-notify` → 작업 그룹 테스트로 메일 · SMS 수신 확인 |
 | 경보 규칙 | 포털 경보 규칙 목록에서 `img-*`가 사용 중인지. 비율 경보를 켰으면 건수 규칙은 꺼진 것이 정상 |
 | 프로브 | `la-img-probe-<리전>` 실행 기록이 5분마다 Succeeded |
-| SRE Agent | Agent 포털에서 대응 계획 `img-case-signals`와 Skill이 보이는지 |
+| SRE Agent | Agent 포털에서 대응 계획 `img-case-signals`, Skill `image-incident-triage`, 하위 Agent `image-incident-commander`의 지침이 보이는지 |
 | 보고 채널 | Slack 채널에 봇 초대, 메일 연결 상태 Connected |
 
 ### 3-5. 관찰과 실제 Case 전환
@@ -161,7 +163,7 @@ az group create -n <리소스 그룹> -l <리전>
 |---|---|---|---|
 | 담당자 | 경보 메일 · SMS · 음성 (4장 "담당자 알림" 규칙, 자체 감시) | 배포 설정 `onCall` | 권장 |
 | Microsoft Support 연락처 | Case에 기록되는 연락처. 엔지니어가 이 메일 · 전화로 연락 | `support.local.json` `contact` | 실제 Case 단계 필수 |
-| Case 보고 | 열기 · 격상 · 하향 · 닫기 검토 · Agent 확인 (모델 정보, Support 요청 번호 포함) | `notify.local.json`, 배포 설정 `slackChannel` | 선택 |
+| Case 보고 | 열기 · 격상 · 하향 · 닫기 검토 · Agent 확인 (모델 정보, Support 요청 번호 포함) | Slack: `notify.local.json` 토큰 + 배포 설정 `slackChannel`. 메일 · 웹후크는 보조 | Slack 봇 준비 후 |
 
 ```json
 "onCall": {
@@ -174,9 +176,21 @@ az group create -n <리소스 그룹> -l <리전>
 - **담당자**: 경보는 Azure(azure-noreply@microsoft.com)가 보내므로 별도 승인이 없습니다. 같은 사람을 `-NotifyEmail`로도 줄 수 있지만, 설정 파일에 두어야 재배포 때 빠지지 않습니다.
 - **Support 연락처**: Sev A는 critical로 열리며 전화번호가 필수입니다. 24시간 받을 수 있는 번호를 넣습니다.
 - **Case 보고**
-  - Slack: 봇 토큰(`chat:write`)과 채널 ID. Case 첫 보고는 채널, 이후는 같은 스레드.
+  - Slack(Case 보고 채널): 봇 토큰(`chat:write`)과 채널 ID. Case 첫 보고는 채널, 이후는 같은 스레드. 봇은 별도로 만들어 토큰만 넣으면 됩니다.
   - 메일: `emails`에 수신자. 보내는 메일함으로 Outlook 연결을 한 번 승인합니다(공용 · 서비스 메일함 권장).
   - 웹후크: Google Chat 등 텍스트 웹후크. 열기 · 격상만 보냅니다.
+
+### 5-1. Sev를 누가 정하고 누가 고치나
+
+| 단계 | 누가 | 내용 |
+|---|---|---|
+| Case Open | Alert rule | 규칙 Sev(A · B · C)로 바로 Open |
+| 격상 | Alert rule, 사람 | 더 높은 Sev 경보가 울리면 같은 Case를 격상. 사람도 Sev를 정할 수 있음 (Slack 봇 연동 후) |
+| 재검증 · 조정 | SRE Agent | 지침 · Skill의 Sev 표로 실제 신호만 남겨 다시 계산. 유지 · 하향 · 닫기 검토 메모 |
+| 닫기 | 사람 | Agent는 닫기를 권고만 함 |
+
+- 사람이 정한 Sev도 규칙 Sev와 같은 출발점으로 봅니다. Agent는 Sev를 올리지 않고, 신호가 뒷받침하지 않으면 하향이나 닫기 검토를 권고합니다.
+- 그래서 지침과 Skill이 들어간 SRE Agent가 이 구성의 필수 요소입니다.
 
 ## 6. 운영 중
 

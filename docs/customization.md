@@ -29,7 +29,7 @@
 | 태그 | [main.bicep](../infra/main.bicep)의 `tags` | 고객 Azure Policy가 요구하는 태그 |
 | 리소스 그룹, Agent 이름 | [deploy.ps1](../scripts/deploy.ps1) 파라미터 | `-ResourceGroup`, `-SreAgentName` |
 | Agent 모델, 읽기 권한 범위 | [deploy-sre-agent.ps1](../scripts/deploy-sre-agent.ps1) | 설정 파일의 `regions[].accountId`, `existingWorkspaceId`에 읽기 권한이 자동으로 붙음. 그 밖의 범위는 `-AdditionalScopes` |
-| Agent 판단 규칙 | [SKILL.md](../sre-agent/skills/image-incident-triage/SKILL.md), [image-incident-commander.json](../sre-agent/agents/image-incident-commander.json) | 고객 Runbook을 반영. 권고 줄 형식은 유지 |
+| Agent 판단 규칙 | [INSTRUCTIONS.md](../sre-agent/agents/INSTRUCTIONS.md)(지침), [SKILL.md](../sre-agent/skills/image-incident-triage/SKILL.md)(판단 절차 · Sev 표) | 고객 Runbook을 반영. 권고 줄 형식은 유지 |
 
 ## 2. 순서
 
@@ -49,7 +49,7 @@
 |---|---|---|
 | **Sev 표** (어떤 신호면 A · B · C) | [main.bicep](../infra/main.bicep) `thresholds`와 신호 맵 `kinds` | [case-opener.json](../logicapp/case-opener.json) `Set_sev`, [SKILL.md](../sre-agent/skills/image-incident-triage/SKILL.md) 2장 |
 | **경보 규칙 이름** `img-<신호>-<리전>` | [alerts.bicep](../infra/modules/alerts.bicep) | 신호 맵 `kinds`(main.bicep), 대응 계획 필터 `--title-contains img-`([deploy-sre-agent.ps1](../scripts/deploy-sre-agent.ps1)), [drill.py](../tests/drill.py), [option1-suite.sh](../tests/option1-suite.sh) |
-| **Agent 권고 줄** `GALAXY_VERDICT_V1:{...}` | [image-incident-commander.json](../sre-agent/agents/image-incident-commander.json) | case-opener.json `Wait_for_agent`(`Tails`, `Well_formed`) |
+| **Agent 권고 줄** `GALAXY_VERDICT_V1:{...}` | [INSTRUCTIONS.md](../sre-agent/agents/INSTRUCTIONS.md) | case-opener.json `Wait_for_agent`(`Tails`, `Well_formed`) |
 | **Ticket 요청 필드** `sev`, `region`, `action` 등 | case-opener.json `Open_fast_case`, `Open_case`, `Adjust_case` | [case-ticket.json](../logicapp/case-ticket.json) 트리거 스키마 |
 | **워크플로 이름** `la-img-opener-opt<N>`, `la-img-ticket-opt<N>` | [case-opener.bicep](../infra/modules/case-opener.bicep) | 자체 감시 규칙 `img-hb-*`(alerts.bicep), drill.py |
 | **Case 이름** `<service>-<region>-<yyyyMMddHHmmss>` | case-opener.bicep `service` | case-ticket.json 장부(`clientTrackingId` = `case:<region>:<sev>:<case 이름>`), notifier.json 스레드 테이블, drill.py `cases` |
@@ -88,11 +88,12 @@
 
 ### 4-4. 고객 Agent로 바꾸기
 
-[sre-agent/](../sre-agent/)의 지침과 Skill을 고객의 Agent.md, Skill.md로 바꿉니다. 지킬 것은 세 가지입니다.
+[sre-agent/](../sre-agent/)의 지침([INSTRUCTIONS.md](../sre-agent/agents/INSTRUCTIONS.md))과 Skill을 고객의 지침, Skill.md로 바꿉니다. 배포 스크립트가 두 파일을 그대로 올립니다. 지킬 것은 네 가지입니다.
 
 - 답변 마지막 줄에 `GALAXY_VERDICT_V1:{"alertGuid":"...","recommendation":"..."}`
 - Review 모드, 읽기 전용 명령만 (승인을 기다리면 대기 시간을 넘김)
 - Sev 표는 Alert Rule과 같게. Agent는 Sev를 올리지 않음
+- 사람이 정한 Sev도 규칙 Sev처럼 재검증 (유지 · 하향 · 닫기 검토)
 
 ### 4-5. 이름 규칙 바꾸기
 

@@ -31,6 +31,8 @@
 | SRE Agent | +107초 | `open` 권고(규칙 Sev 유지) → Ticket `duplicate`(설계대로 중복 중단) → Notifier가 같은 스레드에 확인 보고 |
 | 자체 감시 | 05:21:20 | 일부러 넣은 잘못된 웹후크 실패로 `img-hb-la-img-notify` 발생 (담당자 메일) |
 
+**Agent 지침 분리 후 확인 (2026-12-21 06:10Z, DRY_RUN)**: 지침을 `sre-agent/agents/INSTRUCTIONS.md`로 옮겨 다시 올린 뒤 훈련 규칙 `img-drill-5xx-us`를 울렸습니다. 경보 후 19초에 Sev B로 기록, Agent는 130초에 형식에 맞는 권고(`open`)를 회신했고 같은 Case에 확인으로 반영됐습니다.
+
 ## Slack 보고 · 리전별 장부 랩 시험 (2026-12-21, DRY_RUN)
 
 **경보 · 트래픽 없이 Ticket을 직접 호출해 9단계를 시험했고, 장부 결과 9/9, Slack 스레드 6/6이 기대와 같았습니다.** Slack은 랩 대역([tests/lab-harness](../tests/lab-harness/))으로 대신했고, 웹후크 하나는 일부러 실패시켰습니다.

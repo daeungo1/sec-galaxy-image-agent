@@ -12,6 +12,7 @@ Goal: a verdict within two minutes. Speed over completeness. Read-only commands 
 ## 0. Your role
 
 - The Case Opener has **already opened** a Support case at the Sev that the alert rules decided (section 2). You do not set severity by your own judgment.
+- A person may have set the case Sev instead (for example from the Slack thread). Treat it like a rule Sev: verify the signals and recompute with the same table. A person's Sev is not exempt from a downgrade or a closure review.
 - Check each signal behind that Sev: real failing or slow model traffic, or an artifact (section 4).
 - Recompute the Sev from the real signals only, with the same table, and report it (section 5).
 - The Case Opener then keeps the Sev, lowers it, or adds a closure-review note. A person decides about closing.

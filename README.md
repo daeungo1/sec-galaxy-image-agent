@@ -241,7 +241,7 @@ Ticket 워크플로가 Azure Support API로 연 Case의 접수 메일입니다.
 |---|---|
 | 기존 Foundry 계정 · Log Analytics 연결 (다른 구독 가능) | Sev 기준 · 임계값 (고객 SLA, 실제 TPS 기준, 비율 권장) |
 | 판단 기록을 Log Analytics에 보존 | Alert Rule 추가 · 변경 |
-| 관리 ID와 최소 권한 | Agent 판단 규칙 (고객 Agent.md, Skill.md) |
+| 관리 ID와 최소 권한 | Agent 판단 규칙 (고객 지침 INSTRUCTIONS.md, Skill.md) |
 | DRY_RUN → 실제 Case 단계 전환 | Case 내용, 알림 채널, 연락처 |
 | Slack · 메일 보고, 비율 경보, 계약 테스트(CI) | Slack 채널, 보고 메일 주소, 비율 기준값 |
 
@@ -278,7 +278,7 @@ Ticket 워크플로가 Azure Support API로 연 Case의 접수 메일입니다.
 | Sev 기준 · 임계값 | [3장](#3-1안-장애-처리-흐름)의 429 건수, 지연 초, 2종 결합 | 고객 장애 등급과 SLA, 실제 TPS · 지연 기준선으로 `thresholdOverrides` 설정. 트래픽이 많으면 `useRateAlerts`로 비율(%) 판정 |
 | Alert Rule | 429 · 지연 · 5xx · 프로브 · 가용성 ([alerts.bicep](infra/modules/alerts.bicep)) | 규칙 추가 · 변경 시 [main.bicep](infra/main.bicep)의 신호 맵에도 등록 (빠지면 Case Opener가 무시) |
 | 장애 시나리오 | 429, 지연, 5xx(훈련) 6종 | 고객 장애 이력과 Postmortem으로 재정의 |
-| Agent 판단 | 이 저장소의 Skill과 Agent 지침 | 고객 Agent.md, Skill.md를 `sre-agent/`에 옮기되 권고 줄 형식(`GALAXY_VERDICT_V1`)은 유지 ([계약](logicapp/README.md#agent-권고-줄)) |
+| Agent 판단 | 이 저장소의 Skill과 Agent 지침 | 고객 지침과 Skill을 `sre-agent/agents/INSTRUCTIONS.md`, `sre-agent/skills/`에 옮기되 권고 줄 형식(`GALAXY_VERDICT_V1`)은 유지 ([계약](logicapp/README.md#agent-권고-줄)) |
 | 대기 시간 | Agent 권고 대기 8분, 중복 차단 5분 (랩) | Agent 권고 대기 15분, 중복 차단 60분. **중복 차단은 Agent 대기보다 길게** (늦은 권고도 같은 Case에 반영) ([4장](#4-실제-case-종합-테스트) "테스트로 찾아 보완한 점" 7번) |
 | Case 내용 · 알림 | 시험용 `[TEST]` 제목, 메일, Slack(설정 시) | 실제 서비스 정보와 영향 범위, SMS · 음성 · Slack 채널 등 고객 연락 체계 |
 | 프로브 대상 | 앱과 같은 배포 | 사용률이 높으면 프로브 전용 작은 배포(`probeDeploymentName`). 앱 배포의 429를 정상으로 보는 문제를 피함 |
@@ -291,9 +291,9 @@ Ticket 워크플로가 Azure Support API로 연 Case의 접수 메일입니다.
 |---|---|---|
 | 1 | Sev C 범위 | 지금은 프로브나 가용성 테스트만 실패해도 Sev C(minimal) Case를 엶. 담당자 알림만으로 둘지 결정 |
 | 2 | 지연 경보 보완 | 진단 로그 기반 경보가 1회 울리지 않음. 메트릭 기반 경보와 함께 두는 방안 검토 ([문서](https://learn.microsoft.com/azure/azure-monitor/alerts/alerts-troubleshoot-log#a-log-search-alert-didnt-fire-when-it-should-have)) |
-| 3 | 연락 체계 | critical Case용 전화번호, 24시간 연락 수단, Slack 보고 채널 |
+| 3 | 연락 체계 | critical Case용 전화번호, 24시간 연락 수단. **Case 보고 채널은 Slack으로 결정** (봇은 별도 구성 예정, 토큰만 넣으면 동작) |
 | 4 | 2안 전환 기준 | 1안 운영에서 Agent 권고 정확도를 쌓은 뒤 Case 전 Agent 대기(2안) 여부 결정 |
-| 5 | Slack에서 Case 조작 | 스레드 멘션으로 코멘트 · Sev 변경을 받을지 결정 (Slack 서명 검증용 Azure Functions 수신기 필요, 다음 단계) |
+| 5 | Slack에서 Case 조작 | **사람이 정한 Sev는 규칙 Sev와 같이 다룸으로 결정**: SRE Agent가 지침 · Skill 기준으로 재검증해 유지 · 하향 · 닫기 검토를 반영. 스레드 멘션 수신기(Slack 서명 검증용 Azure Functions)는 다음 단계 |
 
 ## 부록
 
@@ -344,7 +344,7 @@ bash tests/option1-suite.sh ./out 3
 | [config/](config/README.md) | 배포 설정. `production.sample.json`(템플릿), `lab.json`(이번 랩) |
 | [infra/](infra/README.md) | Bicep. `main.bicep`(파라미터 · 신호 맵), `modules/`(엔드포인트, 계정 권한, 경보, Case Opener) |
 | [logicapp/](logicapp/) | Case Opener, Ticket, 프로브 워크플로와 [인터페이스 설명](logicapp/README.md) |
-| [sre-agent/](sre-agent/README.md) | 조사 Agent와 Skill. 고객의 Agent.md, Skill.md를 옮길 위치 |
+| [sre-agent/](sre-agent/README.md) | 조사 Agent 지침(INSTRUCTIONS.md)과 Skill. 고객의 지침, Skill.md를 옮길 위치 |
 | [scripts/](scripts/README.md) | `deploy.ps1`(전체 배포), `deploy-sre-agent.ps1`(Agent, Skill, 대응 계획) |
 | [tests/](tests/README.md) | 시험 도구 `drill.py`, 종합 시험 `option1-suite.sh`, 처음 설계(HTML) 비교용 워크플로 |
 

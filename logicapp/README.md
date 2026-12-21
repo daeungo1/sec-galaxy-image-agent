@@ -77,6 +77,7 @@ Ticket은 결정을 응답한 뒤 Notifier를 부릅니다. Notifier는 먼저 �
 - **Slack**: Case의 첫 보고는 채널에, 이후 보고는 그 스레드에 답글로 갑니다. 격상은 채널에도 보입니다(`reply_broadcast`).
 - **Case ↔ 스레드 연결**: Ticket 장부처럼 Notifier **자기 실행 기록**을 씁니다. 실행마다 `clientTrackingId`가 Case 이름이고 출력 `threadTs`에 스레드 ts를 남겨, 다음 보고가 이를 찾아 답글을 답니다. Storage 계정이 없어서 Storage 공용 네트워크를 막는 Azure Policy가 있어도 동작합니다(Consumption Logic App은 사설 Storage에 닿지 못함).
 - **메시지 metadata**: `event_type: galaxy_case`, `caseName`, `region`, `sev`. 다음 단계의 Slack 수신기(스레드 멘션으로 코멘트·Sev 변경)가 이 값으로 Case를 찾습니다.
+- **사람의 Sev 변경 (다음 단계 설계)**: Slack 수신기는 사람이 정한 Sev를 Ticket에 일반 요청으로 넘기고, 장부에는 규칙 Sev와 같은 `case:<region>:<sev>:<case>` 항목으로 남깁니다. 사람용 고정 항목을 따로 두지 않으므로, 이후 SRE Agent 권고가 같은 규칙으로 유지 · 하향 · 닫기 검토를 반영합니다.
 - **메일**: `notify.emails`가 있고 Office 365 Outlook 연결(`office365-img-notify`)이 있으면 결정마다 보냅니다. 제목은 결정 + Case 이름이라 받은편지함에서 Case별로 찾기 쉽고, Sev A 열기 · 격상은 중요도 높음입니다. 연결은 배포 후 메일함 소유자가 포털에서 한 번 승인합니다(API 연결 > API 연결 편집 > 권한 부여 > 저장). 메일은 그 메일함에서 나갑니다.
 - **웹후크**: `opened`, `escalated`만 `{"text": ...}`로 보냅니다(Google Chat 공간, Slack incoming webhook).
 - **비밀값**: 봇 토큰, 웹후크 URL, 메일 주소는 `notify` SecureObject로만 들어오고, HTTP · 메일 입력은 secureData라 실행 기록에 남지 않습니다.

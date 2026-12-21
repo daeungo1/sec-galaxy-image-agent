@@ -7,9 +7,11 @@
   - Agent in Review mode with Low access: it reads, it never changes resources or alert state.
   - Reader, Monitoring Reader and Log Analytics Reader on this resource group; Reader and Monitoring Reader on each
     -AdditionalScopes entry (existing Foundry accounts) and Log Analytics Reader on -WorkspaceScope.
-  - Skill sre-agent/skills/image-incident-triage and subagent sre-agent/agents/image-incident-commander.
-    Replace them with the customer's own Agent.md and Skill.md for production; keep the verdict line format
-    (GALAXY_VERDICT_V1), which the Case Opener parses.
+  - Skill sre-agent/skills/image-incident-triage and subagent image-incident-commander, whose instructions come from
+    sre-agent/agents/INSTRUCTIONS.md (settings in image-incident-commander.json). The agent is a required part of
+    option 1: it re-checks every case Sev, set by the rules or by a person, against the same Sev table. Put the
+    customer's own instructions and skill there for production; keep the verdict line format (GALAXY_VERDICT_V1),
+    which the Case Opener parses.
   - Response plan img-case-signals: picks up Azure Monitor alerts whose name contains img- (not img-hb-*,
     which only page people), Sev0 and Sev1.
 
@@ -58,7 +60,15 @@ az sre agent update -g $ResourceGroup -n $AgentName `
 
 # Only read commands: in Review mode anything that needs approval stalls the verdict past the deadline.
 az sre skill create @common --file-path "$root/sre-agent/skills/image-incident-triage/SKILL.md" --tools RunAzCliReadCommands --overwrite true -o none
-az sre subagent create @common -n image-incident-commander --value "@$root/sre-agent/agents/image-incident-commander.json" --overwrite true -o none
+# The subagent's instructions are kept in INSTRUCTIONS.md so they can be read and edited; its leading comment is dropped.
+$subagent = Get-Content "$root/sre-agent/agents/image-incident-commander.json" -Raw | ConvertFrom-Json -AsHashtable
+$subagent.instructions = ((Get-Content "$root/sre-agent/agents/INSTRUCTIONS.md" -Raw) -replace '(?s)^\s*<!--.*?-->\s*', '').Trim()
+$subagentFile = New-TemporaryFile
+try {
+  $subagent | ConvertTo-Json -Depth 10 | Set-Content $subagentFile -Encoding utf8NoBOM
+  az sre subagent create @common -n image-incident-commander --value "@$subagentFile" --overwrite true -o none
+}
+finally { Remove-Item $subagentFile }
 
 # CUSTOMIZE: the title filter follows the rule name prefix (img-). Change both together.
 # Merging is off and one attempt per alert: the Case Opener matches each verdict to one alert instance.

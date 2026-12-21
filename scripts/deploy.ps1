@@ -150,6 +150,9 @@ if ($values.dedupeMinutes * 60 -le $values.sevBWindowSec) {
 # -WhatIf changes nothing: the resource group and the agent must already exist.
 if (-not $WhatIf) {
   az group create -n $ResourceGroup -l $values.location --tags workload=galaxy-image -o none
+  if ($SkipAgent) {
+    Write-Warning 'No SRE Agent: cases still open at the rule Sev, but nobody re-checks them (no downgrade, no closure review). Option 1 needs the agent.'
+  }
   if (-not $SkipAgent) {
     # The agent must read the customer's Foundry accounts and workspace, wherever they live.
     $accountScopes = @($values.regions | Where-Object { $_.accountId } | ForEach-Object { [string]$_.accountId })

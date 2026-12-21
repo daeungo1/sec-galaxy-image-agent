@@ -143,9 +143,14 @@ class ThreeWayContractTests(unittest.TestCase):
 
     def test_skill_and_agent_match_signals_verdicts_and_safety(self) -> None:
         skill = (ROOT / "sre-agent/skills/image-incident-triage/SKILL.md").read_text(encoding="utf-8")
-        agent = json.loads(
-            (ROOT / "sre-agent/agents/image-incident-commander.json").read_text(encoding="utf-8")
-        )
+        # The subagent instructions live in INSTRUCTIONS.md; deploy-sre-agent.ps1 uploads them in place of the json value.
+        agent = {"instructions": (ROOT / "sre-agent/agents/INSTRUCTIONS.md").read_text(encoding="utf-8")}
+        settings = json.loads((ROOT / "sre-agent/agents/image-incident-commander.json").read_text(encoding="utf-8"))
+        self.assertIn("INSTRUCTIONS.md", settings["instructions"])
+        self.assertIn("sre-agent/agents/INSTRUCTIONS.md", (ROOT / "scripts/deploy-sre-agent.ps1").read_text(encoding="utf-8"))
+        # A Sev set by a person is re-checked like a rule Sev, and the agent never raises it.
+        self.assertIn("A person may also have set the case Sev", agent["instructions"])
+        self.assertIn("You can never raise the Sev", agent["instructions"])
         for sig in CORE_SIGNALS:
             self.assertIn(f"`{sig}`", skill, f"SKILL.md missing signal `{sig}`")
         for verdict in ALLOWED_VERDICTS:
