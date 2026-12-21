@@ -12,7 +12,7 @@ Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에�
 >    - 2-1. Azure Monitor 경보 → Case Opener(Sev A~C 판정) → Ticket(Support Case 바로 Open) → Slack 보고
 >    - 2-2. SRE Agent(필수)가 지침 · Skill로 재검증해 사후 반영 (유지 · 하향 · 닫기 검토). 사람이 정한 Sev도 같은 기준으로 재검증
 >    - 2-3. 오탐 관리의 핵심은 Alert rule 기준. Alert rule, Case Opener, Agent Skill이 같은 기준 파일을 씀
-> 3. **시험 결과**: 실제 Support Case로 9개 조건 모두 규칙 Sev대로 바로 Open (2026-12-14), 최신 코드 DRY_RUN 종합 시험 9/9 판정 (2026-12-21)
+> 3. **시험 결과**: 실제 Support Case로 9개 조건 모두 규칙 Sev대로 바로 Open (2026-12-14), 최신 코드 DRY_RUN 종합 시험 9/9 판정과 경보 기준 파일 구조의 실제 Case 접수 확인 (2026-12-21)
 >    - 3-1. Sev A는 경보 후 4~5초, Sev B · C는 13~18초. 오탐은 Agent가 걸러 닫기 검토 메모 · C 하향. 장애 Case를 잘못 내리거나 닫은 경우 0
 >    - 3-2. PoC에서 보완할 2건: 동시 2종 경보의 Sev A 판정, 같은 규칙 반복 경보의 Agent 재조사 ([6장](#6-운영-전에-정할-것) 7 · 8번)
 > 4. **고객 환경에 맞출 부분** (표준 구성에서 바꾸는 곳)
