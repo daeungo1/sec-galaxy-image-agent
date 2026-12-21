@@ -4,7 +4,8 @@
 //                         still firing in the region, waits for the SRE Agent verdict as the option says (option 1: after
 //                         opening the case), and asks the Ticket workflow to open or adjust the case. Runs in parallel, one run per alert.
 //   la-img-ticket-opt<N>  Ticket. One run at a time, so two alerts of one incident cannot open two cases. Its own run
-//                         history is the dedupe ledger. Calls the Azure Support API unless dryRun.
+//                         history is the dedupe ledger, kept per region (case:<region>:<sev>:<case name>). Calls the
+//                         Azure Support API unless dryRun, then hands the decision to the Notifier (notifier.bicep).
 //
 // CUSTOMIZE: the workflow names la-img-opener-opt<N> / la-img-ticket-opt<N> also appear in the self-check rules
 // (alerts.bicep) and in tests/drill.py. Rename them in all three places, or keep them.
@@ -33,6 +34,10 @@ param actionGroupRanges array
 param sreAgentName string
 @description('Log Analytics workspace that keeps the run history of both workflows (audit trail of every decision).')
 param workspaceId string
+@description('Notifier workflow that the Ticket workflow calls after each decision (notifier.bicep).')
+param notifierId string
+@description('Per region key: location, account, deployment, model, version. Opens the case description.')
+param serviceInfo object
 param tags object
 
 var arm = environment().resourceManager
@@ -55,16 +60,18 @@ resource ticket 'Microsoft.Logic/workflows@2019-05-01' = {
     state: 'Enabled'
     // Only other Logic Apps can call this workflow.
     accessControl: { triggers: { allowedCallerIpAddresses: [] } }
-    definition: loadJsonContent('../../logicapp/case-ticket.json')
+    // The Notifier ID is substituted into the definition so the Ticket workflow can call it as a child workflow.
+    definition: json(replace(loadTextContent('../../logicapp/case-ticket.json'), '__NOTIFIER_WORKFLOW_ID__', notifierId))
     parameters: {
       arm: { value: arm }
       selfId: { value: resourceId('Microsoft.Logic/workflows', 'la-img-ticket-opt${option}') }
       supportScope: { value: subscription().id }
-      service: { value: 'galaxy-image' } // CUSTOMIZE: case name prefix, <service>-<yyyyMMddHHmmss>
+      service: { value: 'galaxy-image' } // CUSTOMIZE: case name prefix, <service>-<region>-<yyyyMMddHHmmss>
       dryRun: { value: dryRun }
       dedupeMinutes: { value: dedupeMinutes }
       testNote: { value: testNote }
       support: { value: support }
+      serviceInfo: { value: serviceInfo }
     }
   }
 }

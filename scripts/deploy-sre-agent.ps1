@@ -5,7 +5,8 @@
 
 .DESCRIPTION
   - Agent in Review mode with Low access: it reads, it never changes resources or alert state.
-  - Reader, Monitoring Reader and Log Analytics Reader on this resource group only.
+  - Reader, Monitoring Reader and Log Analytics Reader on this resource group; Reader and Monitoring Reader on each
+    -AdditionalScopes entry (existing Foundry accounts) and Log Analytics Reader on -WorkspaceScope.
   - Skill sre-agent/skills/image-incident-triage and subagent sre-agent/agents/image-incident-commander.
     Replace them with the customer's own Agent.md and Skill.md for production; keep the verdict line format
     (GALAXY_VERDICT_V1), which the Case Opener parses.
@@ -17,7 +18,9 @@
 param(
   [string]$ResourceGroup = 'rg-sec-galaxy-image',
   [string]$Location = 'eastus2',
-  [string]$AgentName = 'sre-galaxy-image'
+  [string]$AgentName = 'sre-galaxy-image',
+  [string[]]$AdditionalScopes = @(),
+  [string]$WorkspaceScope = ''
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -31,12 +34,26 @@ if ($exists -eq '0') {
     --action-configuration '{identity:system,mode:Review,access-level:Low}' `
     --default-model '{provider:MicrosoftFoundry,name:gpt-5.4}' --grant-access-to-me admin -o none # CUSTOMIZE: model (AAU rate differs)
 }
-# Read-only access to this resource group.
-# CUSTOMIZE: in production also grant the resource groups of the customer's Foundry accounts and workspace, and list
-# them in managed-resources below, or the agent cannot read the metrics and logs it has to verify.
+# Read-only access to this resource group, plus the customer's Foundry accounts and workspace when they live elsewhere
+# (other resource groups or subscriptions). deploy.ps1 passes regions[].accountId and existingWorkspaceId here.
+# CUSTOMIZE: add any other scope the agent must read (for example the application's own resource group).
 az sre managed-resource grant @common --identity system --scope $scope --roles Reader 'Monitoring Reader' 'Log Analytics Reader' -o none
+$managedScopes = [System.Collections.Generic.List[string]]::new()
+$managedScopes.Add($scope)
+
+$extraScopes = @($AdditionalScopes | Where-Object { $_ -and $_ -ne $scope } | Select-Object -Unique)
+foreach ($extraScope in $extraScopes) {
+  az sre managed-resource grant @common --identity system --scope $extraScope --roles Reader 'Monitoring Reader' -o none
+  if (-not $managedScopes.Contains($extraScope)) { $managedScopes.Add($extraScope) }
+}
+if ($WorkspaceScope -and $WorkspaceScope -ne $scope) {
+  az sre managed-resource grant @common --identity system --scope $WorkspaceScope --roles Reader 'Log Analytics Reader' -o none
+  if (-not $managedScopes.Contains($WorkspaceScope)) { $managedScopes.Add($WorkspaceScope) }
+}
+
+# Shorthand syntax, not JSON: JSON quotes do not survive az.cmd on Windows. Resource IDs contain no commas.
 az sre agent update -g $ResourceGroup -n $AgentName `
-  --knowledge-graph-configuration "{identity:system,managed-resources:[$scope]}" `
+  --knowledge-graph-configuration "{identity:system,managed-resources:[$($managedScopes -join ',')]}" `
   --incident-management-configuration '{type:AzMonitor,connection-name:azmonitor}' -o none
 
 # Only read commands: in Review mode anything that needs approval stalls the verdict past the deadline.

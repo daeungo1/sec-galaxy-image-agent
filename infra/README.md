@@ -1,14 +1,15 @@
 # infra: Bicep 템플릿
 
-**리소스 그룹 하나에 경보, Case Opener, Ticket, 프로브, 가용성 테스트를 배포하는 Bicep입니다.** 직접 `az deployment`로 돌리지 않고 [scripts/deploy.ps1](../scripts/deploy.ps1)로 배포합니다. 스크립트가 Action Group IP 범위, Support 연락처, Agent 이름을 채워 넣습니다.
+**리소스 그룹 하나에 경보, Case Opener, Ticket, Notifier, 프로브, 가용성 테스트를 배포하는 Bicep입니다.** 직접 `az deployment`로 돌리지 않고 [scripts/deploy.ps1](../scripts/deploy.ps1)로 배포합니다. 스크립트가 Action Group IP 범위, Support 연락처, Slack 토큰, Agent 이름을 채워 넣습니다.
 
 | 파일 | 만드는 것 | 고칠 때 |
 |---|---|---|
 | [main.bicep](main.bicep) | 파라미터, Sev 임계값, 신호 맵, Log Analytics · Application Insights, 모듈 호출 | 임계값 · 리전 · 시간은 설정 파일로. 신호 맵은 규칙을 추가할 때 |
 | [modules/endpoint.bicep](modules/endpoint.bicep) | 리전 하나: Foundry 계정(랩만), 프로브 Logic App, 가용성 테스트 | 사설 엔드포인트, 테스트 위치 · 주기 |
 | [modules/account-access.bicep](modules/account-access.bicep) | Foundry 계정의 진단 설정, 프로브 권한. 계정이 있는 리소스 그룹에 배포 | 진단 로그 범주 |
-| [modules/alerts.bicep](modules/alerts.bicep) | Action Group 2개, 메트릭 · 로그 · 가용성 경보, 자체 감시 규칙 | 규칙 추가 · 변경, 알림 수신자 |
+| [modules/alerts.bicep](modules/alerts.bicep) | Action Group 2개, 메트릭 · 로그 · 가용성 경보, 비율 경보(`useRateAlerts`), 자체 감시 규칙 | 규칙 추가 · 변경, 알림 수신자 |
 | [modules/case-opener.bicep](modules/case-opener.bicep) | 대응안 하나: Case Opener + Ticket 워크플로, 관리 ID 권한, 실행 기록 전송 | Case 이름 접두사, 워크플로 이름 |
+| [modules/notifier.bicep](modules/notifier.bicep) | `la-img-notify`(Slack · 웹후크 보고). Case ↔ 스레드 연결은 자기 실행 기록이라 Storage 없음 | 보고 채널 |
 
 ## 배포 흐름
 
@@ -16,6 +17,7 @@
 main.bicep
 ├─ law-galaxy-image, appi-galaxy-image        (existingWorkspaceId가 있으면 작업 영역은 만들지 않음)
 ├─ endpoint.bicep × 리전 수                     → account-access.bicep (계정의 리소스 그룹)
+├─ notifier.bicep                               → logicapp/notifier.json (Ticket이 결정마다 호출)
 ├─ case-opener.bicep × options                  → logicapp/case-opener.json, case-ticket.json을 그대로 읽어 배포
 └─ alerts.bicep                                 → 규칙이 Action Group을 거쳐 Case Opener를 호출
 ```

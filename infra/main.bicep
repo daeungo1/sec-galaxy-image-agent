@@ -8,6 +8,7 @@
 //   modules/endpoint.bicep     one Foundry account per region, its diagnostic logs, probe and availability test
 //   modules/alerts.bicep       Action Groups and every alert rule (rule names are the contract with the Case Opener)
 //   modules/case-opener.bicep  one response option: Case Opener + Ticket workflows and their role assignments
+//   modules/notifier.bicep     case reports to Slack and text webhooks
 //
 // Production: deploy through scripts/deploy.ps1. The thresholds below are SAMPLES from the lab; set them from the
 // customer's own Sev definitions and traffic baseline (README, section 5).
@@ -38,8 +39,13 @@ param regions array = [
 ]
 
 // CUSTOMIZE: the deployment name the application calls. Same name in every region.
-@description('Model deployment that the app calls. The metric rules and the probe filter on it.')
+@description('Model deployment that the app calls. The metric rules and (by default) the probe filter on it.')
 param deploymentName string = 'galaxy-image'
+
+@description('''Optional deployment for the probe only. At high utilization the app deployment answers 429, which the probe
+counts as healthy, so it cannot see an outage behind the throttling. A small separate deployment (create it yourself,
+same name in every region) keeps the probe meaningful and its requests out of the app metrics. Empty: deploymentName.''')
+param probeDeploymentName string = ''
 
 @description('Lab: model and capacity of the deployment created when a region has no accountId.')
 param modelName string = 'gpt-image-2.5-flare'
@@ -98,6 +104,14 @@ param actionGroupRanges array
 @description('On-call e-mail address. Empty disables e-mail.')
 param notifyEmail string = ''
 
+// CUSTOMIZE: case reports (modules/notifier.bicep). The token and webhook URLs come from notify.local.json.
+@description('Slack channel ID for case reports (first report in the channel, later ones in its thread). Empty: no Slack.')
+param slackChannel string = ''
+
+@secure()
+@description('slackBotToken, optional slackApi { base, queries, authHeader } (lab mock only) and webhooks (text webhooks such as Google Chat). notify.example.json.')
+param notify object = {}
+
 @description('Name of the Azure SRE Agent in this resource group. Empty means no agent: every option falls back to its deadline.')
 param sreAgentName string = ''
 
@@ -143,6 +157,24 @@ param thresholds object = {
 param thresholdOverrides object = {}
 var limits = union(thresholds, thresholdOverrides)
 
+// CUSTOMIZE: rate (%) rules for high-traffic production (alerts.bicep, img-5xxrate / img-429rate / img-429critrate).
+// They replace the 5xx and 429 count rules; img-429crit stays on as a fast backstop unless keepCountCrit is false.
+// Both kinds are always deployed; this switch only enables one or the other.
+@description('Use 5xx and 429 shares with a minimum request count, from diagnostic logs, instead of the count rules.')
+param useRateAlerts bool = false
+
+param rateThresholds object = {
+  minRequests: 20 // requests in 5 minutes needed before a share counts
+  errorRatePercent: 5 // 5xx share above this: platform signal (Sev B alone)
+  throttleRatePercent: 5 // 429 share above this: Sev B
+  throttleCritRatePercent: 15 // 429 share above this: Sev A
+  keepCountCrit: true // keep the img-429crit count rule as a backstop (metrics arrive before logs)
+}
+
+@description('Keys of rateThresholds to override, for example { minRequests: 100, throttleRatePercent: 8 }.')
+param rateThresholdOverrides object = {}
+var rateLimits = union(rateThresholds, rateThresholdOverrides)
+
 var suffix = uniqueString(resourceGroup().id)
 // CUSTOMIZE: tags the customer's Azure Policy requires (owner, cost center, environment).
 var tags = { workload: 'galaxy-image', managedBy: 'sec-galaxy-image-agent' }
@@ -184,6 +216,7 @@ module endpoints 'modules/endpoint.bicep' = [for r in regions: {
     modelVersion: modelVersion
     capacity: capacityByRegion[?r.key] ?? capacity
     deploymentName: deploymentName
+    probeDeploymentName: probeDeploymentName
     workspaceId: workspaceId
     appInsightsId: appi.id
     appInsightsLocation: location
@@ -211,6 +244,10 @@ var kinds = [
   { prefix: 'img-latcrit', group: 'latencyCrit' }
   { prefix: 'img-429', group: 'quota' }
   { prefix: 'img-429crit', group: 'quotaCrit' }
+  // Rate rules (created only with useRateAlerts)
+  { prefix: 'img-5xxrate', group: 'platform' }
+  { prefix: 'img-429rate', group: 'quota' }
+  { prefix: 'img-429critrate', group: 'quotaCrit' }
   // Lab drill and smoke rules (created only with includeDrills)
   { prefix: 'img-smoke-platform', group: 'platform' }
   { prefix: 'img-drill-5xx', group: 'platform' }
@@ -229,6 +266,29 @@ var signalList = flatten(map(range(0, length(regions)), i => map(kinds, k => {
 })))
 var signals = toObject(signalList, s => s.rule, s => s.value)
 
+// Model facts per region for case descriptions and reports. For an existing account the model and version are the
+// configured values, not read from the account.
+var serviceInfo = toObject(range(0, length(regions)), i => regions[i].key, i => {
+  location: regions[i].location
+  account: last(split(accountIds[i], '/'))
+  deployment: deploymentName
+  model: modelName
+  version: modelVersion
+})
+
+module notifier 'modules/notifier.bicep' = {
+  name: 'notifier'
+  params: {
+    location: location
+    slackChannel: slackChannel
+    notify: notify
+    serviceInfo: serviceInfo
+    testNote: testNote
+    workspaceId: workspaceId
+    tags: tags
+  }
+}
+
 module openers 'modules/case-opener.bicep' = [for o in options: {
   name: 'case-opener-${o}'
   params: {
@@ -244,6 +304,8 @@ module openers 'modules/case-opener.bicep' = [for o in options: {
     actionGroupRanges: actionGroupRanges
     sreAgentName: sreAgentName
     workspaceId: workspaceId
+    notifierId: notifier.outputs.notifierId
+    serviceInfo: serviceInfo
     tags: tags
   }
 }]
@@ -258,6 +320,7 @@ module alerts 'modules/alerts.bicep' = {
     webtestIds: [for (r, i) in regions: endpoints[i].outputs.webtestId]
     openerNames: [for (o, i) in options: openers[i].outputs.openerName]
     ticketNames: [for (o, i) in options: openers[i].outputs.ticketName]
+    notifierName: notifier.outputs.notifierName
     extraOpenerNames: extraOpenerNames
     appInsightsId: appi.id
     workspaceId: workspaceId
@@ -266,6 +329,8 @@ module alerts 'modules/alerts.bicep' = {
     includeDrills: includeDrills
     probeEnabled: probeEnabled
     thresholds: limits
+    useRateAlerts: useRateAlerts
+    rateThresholds: rateLimits
     tags: tags
   }
 }

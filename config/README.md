@@ -13,11 +13,14 @@
 |---|---|---|
 | `regions` | 리전별 `key`, `location`, `probeFrom`, `accountId` | 기존 Foundry 계정 리소스 ID |
 | `deploymentName` | 앱이 호출하는 모델 배포 이름 | |
+| `probeDeploymentName` | 프로브만 쓰는 작은 배포 (비우면 `deploymentName`) | 사용률이 높을 때 |
 | `existingWorkspaceId` | 기존 Log Analytics 작업 영역 | 비우면 새로 만듦 |
 | `options` | 배포할 대응안 | `[1]` |
 | `sevBWindowSec`, `dedupeMinutes` | Agent 권고 대기(초), 중복 차단(분) | 900, 60 |
 | `probeEnabled`, `probeIntervalMinutes` | 실제 이미지 프로브 | true, 5 |
 | `includeDrills` | 훈련 · 오탐 규칙 | false |
 | `thresholdOverrides` | Sev 임계값 변경 | 고객 Sev 기준 |
+| `useRateAlerts`, `rateThresholdOverrides` | 5xx · 429를 건수 대신 비율(%)과 최소 요청 수로 판정 | true, 고객 트래픽 기준 |
+| `slackChannel` | Case 보고 Slack 채널 ID | `C0123456789` |
 
-Support 연락처는 여기에 넣지 않고 `support.local.json`(`-SupportFile`)으로 따로 넘깁니다.
+Support 연락처와 Slack 토큰 · 웹후크는 여기에 넣지 않고 `support.local.json`(`-SupportFile`), `notify.local.json`(`-NotifyFile`)으로 따로 넘깁니다.

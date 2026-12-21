@@ -16,16 +16,19 @@
 |---|---|---|
 | 리전, 기존 Foundry 계정 | 설정 파일 `regions` | 리전마다 `key`, `location`, `probeFrom`, `accountId`. `accountId`가 있으면 계정을 새로 만들지 않음 |
 | 모델 배포 이름 | 설정 파일 `deploymentName` | 앱이 호출하는 배포 이름. 경보와 프로브가 이 이름으로 필터 |
+| 프로브 전용 배포 | 설정 파일 `probeDeploymentName` | 사용률이 높으면 앱 배포는 429를 돌려주고 프로브는 429를 정상으로 봄. 작은 별도 배포(리전마다 같은 이름, 직접 생성)를 두면 프로브가 장애를 볼 수 있고 앱 지표에도 섞이지 않음 |
 | Log Analytics | 설정 파일 `existingWorkspaceId` | 비우면 `law-galaxy-image`를 새로 만듦 |
 | Sev 임계값 | 설정 파일 `thresholdOverrides` | 429 건수, 지연 ms 등. 키는 [main.bicep](../infra/main.bicep)의 `thresholds` |
+| 비율(%) 경보 | 설정 파일 `useRateAlerts`, `rateThresholdOverrides` | 5xx · 429 건수 규칙 대신 비율 규칙(`img-5xxrate`, `img-429rate`, `img-429critrate`). 최소 요청 수(`minRequests`) 미만이면 울리지 않음 ([4-1](#4-1-임계값만-바꾸기)) |
 | Agent 대기, 중복 차단 | 설정 파일 `sevBWindowSec`, `dedupeMinutes` | 운영 900초, 60분. 중복 차단이 대기보다 길어야 함 |
 | 프로브 | 설정 파일 `probeEnabled`, `probeIntervalMinutes` | 요청 내용(프롬프트, 크기)은 [probe.json](../logicapp/probe.json)의 `Generate` |
 | 담당자 알림 | `-NotifyEmail`, [alerts.bicep](../infra/modules/alerts.bicep)의 `notify` | 이메일 외 SMS, 음성, ITSM 웹훅은 `notify`에 수신자 추가 |
+| Case 보고 (Slack, 웹후크) | 설정 파일 `slackChannel`, `notify.local.json`(`-NotifyFile`) | [notify.example.json](../notify.example.json)을 복사. Slack 봇 토큰(`chat:write`)과 텍스트 웹후크(Google Chat 등). 문구는 [notifier.json](../logicapp/notifier.json) `Headline`, `Details`. 커밋 금지 |
 | Support 연락처 | `support.local.json` | [support.example.json](../support.example.json)을 복사. Sev A(critical)는 전화번호 필수. 커밋 금지 |
-| Case 이름 접두사 | [case-opener.bicep](../infra/modules/case-opener.bicep)의 `service` | `galaxy-image-<시각>` 형식 |
+| Case 이름 접두사 | [case-opener.bicep](../infra/modules/case-opener.bicep)의 `service` | `galaxy-image-<리전>-<시각>` 형식 |
 | 태그 | [main.bicep](../infra/main.bicep)의 `tags` | 고객 Azure Policy가 요구하는 태그 |
 | 리소스 그룹, Agent 이름 | [deploy.ps1](../scripts/deploy.ps1) 파라미터 | `-ResourceGroup`, `-SreAgentName` |
-| Agent 모델, 읽기 권한 범위 | [deploy-sre-agent.ps1](../scripts/deploy-sre-agent.ps1) | 고객 Foundry 계정과 작업 영역의 리소스 그룹에 읽기 권한 추가 |
+| Agent 모델, 읽기 권한 범위 | [deploy-sre-agent.ps1](../scripts/deploy-sre-agent.ps1) | 설정 파일의 `regions[].accountId`, `existingWorkspaceId`에 읽기 권한이 자동으로 붙음. 그 밖의 범위는 `-AdditionalScopes` |
 | Agent 판단 규칙 | [SKILL.md](../sre-agent/skills/image-incident-triage/SKILL.md), [image-incident-commander.json](../sre-agent/agents/image-incident-commander.json) | 고객 Runbook을 반영. 권고 줄 형식은 유지 |
 
 ## 2. 순서
@@ -33,9 +36,9 @@
 1. **fork와 설정 파일**: `config/production.sample.json`을 `config/production.local.json`으로 복사합니다. `*.local.*`은 `.gitignore`에 있어 커밋되지 않습니다.
 2. **환경 값**: `regions[].accountId`, `deploymentName`, `existingWorkspaceId`, `notifyEmail`을 채웁니다.
 3. **Sev 기준**: 숫자만 바꾸면 `thresholdOverrides`로 충분합니다. 조합(예: "2종 동시면 Sev A")을 바꾸면 [3장](#3-함께-바꿔야-하는-곳)의 Sev 표 3곳을 함께 고칩니다.
-4. **Support 연락처**: `support.local.json`을 만듭니다. `serviceId`와 `problemClassificationId`는 `az support services list`로 찾습니다.
+4. **Support 연락처와 보고 채널**: `support.local.json`을 만듭니다. `serviceId`와 `problemClassificationId`는 `az support services list`로 찾습니다. Slack 보고를 쓰면 `notify.local.json`과 설정 파일 `slackChannel`도 채웁니다(봇을 채널에 초대).
 5. **변경 미리 보기**: `./scripts/deploy.ps1 -ConfigFile ./config/production.local.json -WhatIf`
-6. **DRY_RUN 배포**: `-LiveOption` 없이 배포합니다. Case는 열리지 않고 판단만 Ticket 실행 기록에 남습니다(`Record_dry_run`).
+6. **DRY_RUN 배포**: `-LiveOption` 없이 배포합니다. Case는 열리지 않고 판단만 Ticket 실행 기록에 남습니다(`Record_dry_run`). Slack을 켰으면 판단이 `[DRY_RUN]` 보고로 올라와 실제 장애와 비교할 수 있습니다.
 7. **실제 Case 배포**: 판단이 맞으면 `-LiveOption 1 -SupportFile ./support.local.json`으로 다시 배포합니다.
 
 ## 3. 함께 바꿔야 하는 곳
@@ -49,7 +52,8 @@
 | **Agent 권고 줄** `GALAXY_VERDICT_V1:{...}` | [image-incident-commander.json](../sre-agent/agents/image-incident-commander.json) | case-opener.json `Wait_for_agent`(`Tails`, `Well_formed`) |
 | **Ticket 요청 필드** `sev`, `region`, `action` 등 | case-opener.json `Open_fast_case`, `Open_case`, `Adjust_case` | [case-ticket.json](../logicapp/case-ticket.json) 트리거 스키마 |
 | **워크플로 이름** `la-img-opener-opt<N>`, `la-img-ticket-opt<N>` | [case-opener.bicep](../infra/modules/case-opener.bicep) | 자체 감시 규칙 `img-hb-*`(alerts.bicep), drill.py |
-| **Case 이름** `<service>-<yyyyMMddHHmmss>` | case-opener.bicep `service` | case-ticket.json 장부(`clientTrackingId`), drill.py `cases` |
+| **Case 이름** `<service>-<region>-<yyyyMMddHHmmss>` | case-opener.bicep `service` | case-ticket.json 장부(`clientTrackingId` = `case:<region>:<sev>:<case 이름>`), notifier.json 스레드 테이블, drill.py `cases` |
+| **Notifier 요청** `outcome`, `caseName`, `sev` 등 | case-ticket.json `Notify`, `Notify_confirmed` | [notifier.json](../logicapp/notifier.json) 트리거 스키마 |
 
 ## 4. 자주 하는 변경
 
@@ -59,7 +63,17 @@
 "thresholdOverrides": { "throttled": 50, "throttledCrit": 200, "logP95Ms": 20000, "logP95CritMs": 30000 }
 ```
 
-트래픽이 많은 운영 환경은 건수보다 비율이 맞습니다. 비율 경보로 바꾸려면 4-2처럼 규칙을 고칩니다.
+트래픽이 많은 운영 환경은 건수보다 비율이 맞습니다. 설정 하나로 바꿉니다.
+
+```json
+"useRateAlerts": true,
+"rateThresholdOverrides": { "minRequests": 100, "errorRatePercent": 5, "throttleRatePercent": 5, "throttleCritRatePercent": 15 }
+```
+
+- 5분 동안 요청이 `minRequests` 이상일 때만 비율을 봅니다. 한산한 시간의 요청 몇 건으로 Case가 열리지 않습니다.
+- 비율 규칙은 진단 로그(`AzureDiagnostics`, `RequestResponse`)를 읽어 메트릭보다 몇 분 늦습니다. 그래서 `img-429crit` 건수 규칙은 빠른 안전망으로 남겨 둡니다(`keepCountCrit: false`로 끔).
+- 두 종류 규칙은 항상 배포되고 스위치는 어느 쪽을 켤지만 정합니다. 되돌려도 꺼진 규칙이 남아 울리지 않습니다.
+- 기준값은 실제 트래픽에서 정합니다. 랩 로그로 질의를 돌려 보면 요청이 적은 시간대는 `minRequests`에 걸려 울리지 않는 것을 확인할 수 있습니다.
 
 ### 4-2. 경보 규칙 추가
 
@@ -95,10 +109,11 @@
 | 2안 · 3안 | `options`에 2, 3 포함 | 기본값 `[1]`이면 배포되지 않음. case-opener.json의 2·3안 분기는 두어도 동작에 영향 없음 |
 | 랩 설정과 시험 기록 | 없음 (문서) | [config/lab.json](../config/lab.json), [docs/validation.md](validation.md), `docs/test-results*.svg` |
 | 시험 도구 | 없음 (로컬 실행) | [tests/drill.py](../tests/drill.py), [tests/option1-suite.sh](../tests/option1-suite.sh). 운영 리소스 그룹에 쓰지 않음 |
+| Slack 대역 · Ticket 전달 Logic App | 직접 배포할 때만 | [tests/lab-harness/](../tests/lab-harness/) |
 
 ## 6. 공유 · 배포 전 확인
 
-- **비밀값**: `support.local.json`, `config/*.local.json`은 커밋하지 않습니다. 전화번호, 구독 ID, Case 번호가 저장소에 없는지 확인합니다.
-- **CI**: [validate.yml](../.github/workflows/validate.yml)이 JSON, Python, shell, Bicep, PowerShell 문법을 검사합니다.
+- **비밀값**: `support.local.json`, `notify.local.json`, `config/*.local.json`은 커밋하지 않습니다. 전화번호, Slack 토큰, 웹후크 URL, 구독 ID, Case 번호가 저장소에 없는지 확인합니다.
+- **CI**: [validate.yml](../.github/workflows/validate.yml)이 JSON, Python, shell, Bicep, PowerShell 문법과 [계약 테스트](../tests/test_contracts.py)(3장의 약속이 서로 맞는지)를 검사합니다.
 - **What-If**: 운영 리소스 그룹에는 `-WhatIf`로 변경 내용을 먼저 봅니다.
 - **비용**: SRE Agent는 조사하지 않아도 과금되고, 삭제해야 멈춥니다. 월비용은 [README 참고 추정치](../README.md#참고-추정치-월비용)에 있습니다.

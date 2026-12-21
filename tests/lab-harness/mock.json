@@ -1,0 +1,37 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {},
+  "triggers": {
+    "manual": {
+      "type": "Request",
+      "kind": "Http",
+      "description": "Lab only. Stands in for the Slack Web API (<base>/chat.postMessage) and for text webhooks (<base>/webhook). The request body stays in the run history for checking.",
+      "inputs": { "method": "POST", "relativePath": "/{method}" }
+    }
+  },
+  "actions": {
+    "Received": {
+      "type": "Compose",
+      "description": "What the Notifier sent: method from the path, whether the bot token came as a Bearer header (never its value), and the body. A callback URL carries a SAS signature and refuses an Authorization header, so the lab sends the token as X-Lab-Authorization (slackApi.authHeader).",
+      "inputs": {
+        "method": "@triggerOutputs()?['relativePathParameters']?['method']",
+        "hasBearer": "@startsWith(coalesce(triggerOutputs()?['headers']?['X-Lab-Authorization'], ''), 'Bearer ')",
+        "body": "@triggerBody()"
+      },
+      "runAfter": {}
+    },
+    "Reply": {
+      "type": "Response",
+      "description": "Slack-shaped answer. ts is unique per call, like a Slack message timestamp.",
+      "kind": "Http",
+      "inputs": {
+        "statusCode": 200,
+        "headers": { "Content-Type": "application/json" },
+        "body": { "ok": true, "channel": "@triggerBody()?['channel']", "ts": "@{concat(string(div(ticks(utcNow()), 10000000)), '.', substring(string(ticks(utcNow())), 12, 6))}" }
+      },
+      "runAfter": { "Received": ["Succeeded"] }
+    }
+  },
+  "outputs": {}
+}

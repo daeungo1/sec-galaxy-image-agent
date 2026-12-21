@@ -1,0 +1,29 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {},
+  "triggers": {
+    "manual": {
+      "type": "Request",
+      "kind": "Http",
+      "description": "Lab only. Forwards a Ticket request (sev, region, reason, firedAt, alertId, summary, action) to the Ticket workflow, which accepts calls from Logic Apps only. Lets a test drive the ledger and the Notifier step by step without alerts or traffic.",
+      "inputs": { "method": "POST" }
+    }
+  },
+  "actions": {
+    "Ticket": {
+      "type": "Workflow",
+      "description": "The Ticket workflow of the option under test (substituted by lab-harness.bicep).",
+      "inputs": { "host": { "workflow": { "id": "__TICKET_WORKFLOW_ID__" }, "triggerName": "manual" }, "body": "@triggerBody()", "retryPolicy": { "type": "none" } },
+      "runAfter": {}
+    },
+    "Reply": {
+      "type": "Response",
+      "description": "The Ticket answer: outcome, caseName, supportTicketId.",
+      "kind": "Http",
+      "inputs": { "statusCode": 200, "body": "@body('Ticket')" },
+      "runAfter": { "Ticket": ["Succeeded"] }
+    }
+  },
+  "outputs": {}
+}

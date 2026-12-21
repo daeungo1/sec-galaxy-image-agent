@@ -6,6 +6,34 @@
 > - 429와 지연은 실제 `gpt-image-2.5-flare` 트래픽, 5xx · 프로브는 훈련 규칙, 오탐은 정상 응답에 울리는 smoke 규칙으로 일으켰습니다.
 > - Sev 기준과 시나리오는 랩 검증용 Sample입니다. 랩은 Agent 대기 8분(운영 15분), 중복 차단 5분(운영 60분)으로 돌렸습니다.
 > - 이전 구조(Sev B는 Agent 확인 뒤 Open)의 2026-12-13 기록과 1~3안 비교(2026-12-10~11)는 아래에 있습니다.
+> - 2026-12-21에 리전별 장부, Slack 보고, 비율 경보를 DRY_RUN 랩에서 시험했습니다(아래 첫 절). 실제 Case는 열지 않았습니다.
+
+## Slack 보고 · 리전별 장부 랩 시험 (2026-12-21, DRY_RUN)
+
+**경보 · 트래픽 없이 Ticket을 직접 호출해 9단계를 시험했고, 장부 결과 9/9, Slack 스레드 6/6이 기대와 같았습니다.** Slack은 랩 대역([tests/lab-harness](../tests/lab-harness/))으로 대신했고, 웹후크 하나는 일부러 실패시켰습니다.
+
+| 확인한 것 | 결과 |
+|---|---|
+| 리전별 장부 | us C 열기 → B 격상, 같은 시각 eu A는 별도 Case. 중복 · 하향 · 닫기 검토가 각 리전 Case에만 반영 |
+| Case 이름 | `galaxy-image-<region>-<firedAt>` |
+| Slack | 리전마다 첫 보고는 채널, 이후 보고 4건은 같은 스레드. 격상은 채널에도 표시 |
+| 실패한 웹후크 | 해당 동작만 실패, Notifier 실행과 스레드는 유지 (자체 감시는 `ActionsFailed`로 알림) |
+| 비밀값 | 실행 기록에 토큰 · 웹후크 URL 없음 (`secureData`, 인덱스 반복) |
+| 비율 경보 질의 | 12-11 · 13 · 14 랩 로그로 실행. 429 비율이 33~100%였지만 5분 요청이 최대 16건이라 `minRequests` 20에 걸려 한 번도 울리지 않음 (한산한 시간 오탐 방지 동작 확인) |
+| Agent 읽기 범위 | `-AdditionalScopes`(Foundry 계정), `-WorkspaceScope`(작업 영역)로 역할 부여 |
+
+<details>
+<summary><b>시험 중 찾아 고친 결함 (5건)</b></summary>
+
+| # | 증상 | 원인 | 조치 |
+|---|---|---|---|
+| 1 | Notifier가 Case ↔ 스레드 테이블에 403 | 구독 정책이 Storage 공용 네트워크를 끔. Consumption Logic App은 사설 Storage에 닿지 못함 | Storage를 없애고 Ticket 장부처럼 Notifier 자기 실행 기록으로 스레드를 찾음 |
+| 2 | 같은 Case의 보고 2건이 스레드가 아닌 채널로 감 | 실행 목록은 `$top`을 먼저 적용하고 필터를 나중에 적용. 다른 Case 실행이 최신이면 빈 결과 | 최근 250개 실행에서 이 Case의 스레드를 찾음 |
+| 3 | Agent 권고가 왔는데 열린 Case가 없으면 Ticket 실행 실패 (main에도 있던 결함) | `split()`에 null | `coalesce`로 빈 값 처리, 응답에 `nothing_to_adjust` 그대로 반환 |
+| 4 | Case 기록이 실패해도 Ticket 실행이 Succeeded가 될 수 있음 (검토에서 발견) | 보고 뒤 `Done`이 Skipped에도 실행 | Skipped 제외. 보고 실패만 실행 결과에서 빼고 Case 기록 실패는 담당자 경보 |
+| 5 | 웹후크 하나가 실패하면 다음 보고가 새 스레드로 감 (검토에서 발견) | 실패한 실행은 스레드 출력을 남기지 않음 | 웹후크 실패로 실행을 끝내지 않고, 자체 감시를 `ActionsFailed`로 변경 |
+
+</details>
 
 ## 실제 Case 종합 테스트 (2026-12-14)
 

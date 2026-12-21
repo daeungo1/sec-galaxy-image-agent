@@ -19,6 +19,8 @@ param probeIds array
 param webtestIds array
 param openerNames array
 param ticketNames array
+@description('Notifier workflow (Slack and webhook reports). Empty: no self-check for it.')
+param notifierName string = ''
 param extraOpenerNames array
 param appInsightsId string
 param workspaceId string
@@ -29,6 +31,11 @@ param probeEnabled bool
 
 @description('Thresholds from main.bicep (SAMPLE values).')
 param thresholds object
+@description('''Rate (%) rules from diagnostic logs instead of the 5xx and 429 count rules (main.bicep useRateAlerts).
+High-traffic deployments always see a few 5xx and 429; a share with a minimum volume is the steadier signal.''')
+param useRateAlerts bool = false
+@description('minRequests, errorRatePercent, throttleRatePercent, throttleCritRatePercent, keepCountCrit (main.bicep).')
+param rateThresholds object = {}
 param tags object
 
 resource openers 'Microsoft.Logic/workflows@2019-05-01' existing = [for name in concat(openerNames, extraOpenerNames): { name: name }]
@@ -82,7 +89,7 @@ var perRegion = flatten(map(range(0, length(regionKeys)), i => [
   }
   {
     name: 'img-5xx-${regionKeys[i]}', severity: 1, scope: accountIds[i], namespace: account, metric: 'ModelRequests', agg: 'Total', op: 'GreaterThan', threshold: thresholds.serverErrors
-    window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['500', '502', '503', '504'] }], actions: toOpener, enabled: true
+    window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['500', '502', '503', '504'] }], actions: toOpener, enabled: !useRateAlerts
     description: 'Foundry returned HTTP 5xx. One is enough for Sev B.'
   }
   {
@@ -97,12 +104,13 @@ var perRegion = flatten(map(range(0, length(regionKeys)), i => [
   }
   {
     name: 'img-429-${regionKeys[i]}', severity: 1, scope: accountIds[i], namespace: account, metric: 'ModelRequests', agg: 'Total', op: 'GreaterThan', threshold: thresholds.throttled
-    window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['429'] }], actions: toBoth, enabled: true
+    window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['429'] }], actions: toBoth, enabled: !useRateAlerts
     description: 'HTTP 429 above the Sev B limit in 5 minutes. Alone it is Sev B; with latency or an availability signal it is Sev A.'
   }
   {
     name: 'img-429crit-${regionKeys[i]}', severity: 0, scope: accountIds[i], namespace: account, metric: 'ModelRequests', agg: 'Total', op: 'GreaterThan', threshold: thresholds.throttledCrit
-    window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['429'] }], actions: toBoth, enabled: true
+    window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['429'] }], actions: toBoth, enabled: !useRateAlerts || (rateThresholds.?keepCountCrit ?? true)
+    // With rate rules on, this count rule stays as a fast backstop (metrics arrive before logs): set throttledCrit high.
     description: 'HTTP 429 above the Sev A limit in 5 minutes. Sev A on its own.'
   }
   {
@@ -152,12 +160,18 @@ var drills = includeDrills ? [
   }
 ] : []
 
-// Self-checks: a failed Case Opener or Ticket run means the incident must be handled by hand.
-var selfChecks = map(concat(openerNames, ticketNames), name => {
+// Self-checks: a failed Case Opener or Ticket run means the incident must be handled by hand; a failed Notifier run
+// means a Slack or webhook report did not go out (the case itself is not affected).
+var selfChecks = concat(map(concat(openerNames, ticketNames), name => {
   name: 'img-hb-${name}', severity: 0, scope: resourceId('Microsoft.Logic/workflows', name), namespace: workflow, metric: 'RunsFailed', agg: 'Total', op: 'GreaterThan', threshold: 0
   window: 'PT5M', every: 'PT1M', dimensions: [], actions: toPeople, enabled: true
-  description: 'Case Opener itself failed. Handle the incident manually.'
-})
+  description: 'Workflow ${name} failed. Check its run history and handle the incident manually.'
+}), empty(notifierName) ? [] : [{
+  // ActionsFailed, not RunsFailed: a failed webhook POST leaves the run Succeeded (it must keep the Slack thread output).
+  name: 'img-hb-${notifierName}', severity: 1, scope: resourceId('Microsoft.Logic/workflows', notifierName), namespace: workflow, metric: 'ActionsFailed', agg: 'Total', op: 'GreaterThan', threshold: 0
+  window: 'PT5M', every: 'PT1M', dimensions: [], actions: toPeople, enabled: true
+  description: 'A Slack or webhook report, or the thread lookup, failed. The case is not affected; check the Notifier run history.'
+}])
 
 resource metricRules 'Microsoft.Insights/metricAlerts@2018-03-01' = [for r in concat(perRegion, drills, selfChecks): {
   name: r.name
@@ -214,8 +228,9 @@ resource reachRules 'Microsoft.Insights/metricAlerts@2018-03-01' = [for (key, i)
 
 // CUSTOMIZE: the latency rule query. It reads the Foundry RequestResponse diagnostic log (account-access.bicep).
 // Server-side latency from Foundry diagnostic logs (Log Analytics). Only HTTP 200 counts, so fast error responses
-// cannot pull p95 down. Logs arrive later than metrics (usually 1-3 minutes), so these alert 1-2 minutes after the
+// cannot pull p95 down. Filtered to the model deployment like the metric rules (properties_s.modelDeploymentName). Logs arrive later than metrics (usually 1-3 minutes), so these alert 1-2 minutes after the
 // metric rules.
+var logDeployment = 'tostring(parse_json(properties_s).modelDeploymentName) == "${deploymentName}"'
 var logRules = flatten(map(range(0, length(regionKeys)), i => [
   {
     name: 'img-latency-${regionKeys[i]}', severity: 1, limitMs: thresholds.logP95Ms, account: accountIds[i]
@@ -244,7 +259,7 @@ resource latencyRules 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [for
     criteria: {
       allOf: [{
         // p95 above the limit AND at least slowRequests requests over it: one slow request at low traffic is not an incident.
-        query: 'AzureDiagnostics | where _ResourceId =~ "${r.account}" and Category == "RequestResponse" and ResultSignature == "200" | summarize p95 = percentile(DurationMs, 95), slow = countif(DurationMs > ${r.limitMs}) | where p95 > ${r.limitMs} and slow >= ${thresholds.slowRequests}'
+        query: 'AzureDiagnostics | where _ResourceId =~ "${r.account}" and Category == "RequestResponse" and ResultSignature == "200" and ${logDeployment} | summarize p95 = percentile(DurationMs, 95), slow = countif(DurationMs > ${r.limitMs}) | where p95 > ${r.limitMs} and slow >= ${thresholds.slowRequests}'
         timeAggregation: 'Count'
         operator: 'GreaterThan'
         threshold: 0
@@ -252,5 +267,59 @@ resource latencyRules 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [for
       }]
     }
     actions: { actionGroups: [opener.id] }
+  }
+}]
+
+// Rate (%) rules. Same evidence groups as the count rules they replace, under their own names. Both kinds always exist
+// and useRateAlerts only switches which ones are enabled, so turning it on or off never leaves a stale rule running:
+//   img-5xxrate-<r>      platform   5xx share above errorRatePercent
+//   img-429rate-<r>      quota      429 share above throttleRatePercent
+//   img-429critrate-<r>  quotaCrit  429 share above throttleCritRatePercent
+// Each needs at least minRequests requests in the 5-minute window, so a handful of requests at night cannot alert.
+// Diagnostic logs arrive 1-3 minutes after metrics: these alert later than the count rules did.
+// CUSTOMIZE: rates and minimum volume through rateThresholdOverrides in the config file.
+var rateBase = 'AzureDiagnostics | where Category == "RequestResponse" and ${logDeployment}'
+var rateRules = flatten(map(range(0, length(regionKeys)), i => [
+  {
+    name: 'img-5xxrate-${regionKeys[i]}', severity: 1, actionGroups: [opener.id]
+    description: 'Foundry HTTP 5xx above ${rateThresholds.errorRatePercent}% of at least ${rateThresholds.minRequests} requests in 5 minutes, from diagnostic logs. Sev B alone.'
+    query: '${rateBase} and _ResourceId =~ "${accountIds[i]}" | summarize total = count(), bad = countif(toint(ResultSignature) between (500 .. 599)) | where total >= ${rateThresholds.minRequests} and 100.0 * bad / total > ${rateThresholds.errorRatePercent}'
+  }
+  {
+    name: 'img-429rate-${regionKeys[i]}', severity: 1, actionGroups: [notify.id, opener.id]
+    description: 'Foundry HTTP 429 above ${rateThresholds.throttleRatePercent}% of at least ${rateThresholds.minRequests} requests in 5 minutes. Sev B alone; with latency or an availability signal Sev A.'
+    query: '${rateBase} and _ResourceId =~ "${accountIds[i]}" | summarize total = count(), bad = countif(ResultSignature == "429") | where total >= ${rateThresholds.minRequests} and 100.0 * bad / total > ${rateThresholds.throttleRatePercent}'
+  }
+  {
+    name: 'img-429critrate-${regionKeys[i]}', severity: 0, actionGroups: [notify.id, opener.id]
+    description: 'Foundry HTTP 429 above ${rateThresholds.throttleCritRatePercent}% of at least ${rateThresholds.minRequests} requests in 5 minutes. Sev A on its own.'
+    query: '${rateBase} and _ResourceId =~ "${accountIds[i]}" | summarize total = count(), bad = countif(ResultSignature == "429") | where total >= ${rateThresholds.minRequests} and 100.0 * bad / total > ${rateThresholds.throttleCritRatePercent}'
+  }
+]))
+
+resource rateQueryRules 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [for r in rateRules: {
+  name: r.name
+  location: location
+  tags: tags
+  properties: {
+    displayName: r.name
+    description: r.description
+    severity: r.severity
+    enabled: useRateAlerts
+    scopes: [workspaceId]
+    evaluationFrequency: 'PT1M'
+    windowSize: 'PT5M'
+    autoMitigate: true
+    skipQueryValidation: true
+    criteria: {
+      allOf: [{
+        query: r.query
+        timeAggregation: 'Count'
+        operator: 'GreaterThan'
+        threshold: 0
+        failingPeriods: { numberOfEvaluationPeriods: 1, minFailingPeriodsToAlert: 1 }
+      }]
+    }
+    actions: { actionGroups: r.actionGroups }
   }
 }]

@@ -16,6 +16,7 @@
     }
   ],
   "deploymentName": "<model deployment name the app calls>",
+  "probeDeploymentName": "",
   "existingWorkspaceId": "",
   "options": [1],
   "sevBWindowSec": 900,
@@ -24,7 +25,9 @@
   "probeIntervalMinutes": 5,
   "includeDrills": false,
   "notifyEmail": "oncall@example.com",
-  "_thresholds": "SAMPLE. Counts are per 5 minutes. Prefer limits derived from production TPS (a 429 share rather than a count).",
+  "_slack": "Case reports: Slack channel ID here, bot token in notify.local.json (deploy.ps1 -NotifyFile). Empty: no Slack.",
+  "slackChannel": "",
+  "_thresholds": "SAMPLE. Counts are per 5 minutes. For high-traffic deployments turn on useRateAlerts: 5xx and 429 shares with a minimum request count replace the count rules.",
   "thresholdOverrides": {
     "serverErrors": 0,
     "availabilityPercent": 95,
@@ -34,5 +37,13 @@
     "logP95Ms": 10000,
     "logP95CritMs": 15000,
     "slowRequests": 2
+  },
+  "useRateAlerts": false,
+  "rateThresholdOverrides": {
+    "minRequests": 20,
+    "errorRatePercent": 5,
+    "throttleRatePercent": 5,
+    "throttleCritRatePercent": 15,
+    "keepCountCrit": true
   }
 }

@@ -25,13 +25,14 @@ Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에�
 ```text
 sec-galaxy-image-agent/
 ├─ config/        배포 설정 JSON. production.sample.json을 복사해 고객 값 입력      → config/README.md
-├─ infra/         Bicep. 경보, Case Opener · Ticket, 프로브, 가용성 테스트          → infra/README.md
-├─ logicapp/      워크플로 정의 JSON (Case Opener, Ticket, 프로브)와 인터페이스        → logicapp/README.md
+├─ infra/         Bicep. 경보, Case Opener · Ticket · Notifier, 프로브, 가용성 테스트 → infra/README.md
+├─ logicapp/      워크플로 정의 JSON (Case Opener, Ticket, Notifier, 프로브)와 인터페이스 → logicapp/README.md
 ├─ sre-agent/     SRE Agent 지침과 Skill (Alert Rule과 같은 Sev 표)                  → sre-agent/README.md
 ├─ scripts/       deploy.ps1 (전체 배포), deploy-sre-agent.ps1 (Agent)              → scripts/README.md
-├─ tests/         랩 시험 도구 (drill.py, option1-suite.sh, 처음 설계 비교)           → tests/README.md
+├─ tests/         계약 테스트(CI), 랩 시험 도구 (drill.py, lab-harness, 처음 설계 비교) → tests/README.md
 ├─ docs/          아키텍처 · 흐름 SVG, 검증 기록, Custom 가이드                       → docs/README.md
-└─ support.example.json   Support 연락처 템플릿 (support.local.json으로 복사, 커밋 금지)
+├─ support.example.json   Support 연락처 템플릿 (support.local.json으로 복사, 커밋 금지)
+└─ notify.example.json    Slack 토큰 · 웹후크 템플릿 (notify.local.json으로 복사, 커밋 금지)
 ```
 
 ## 1. 아키텍처 설계안
@@ -45,7 +46,8 @@ sec-galaxy-image-agent/
 | 감지 | 실제 이미지 프로브, 가용성 테스트, Foundry 메트릭 · 진단 로그, 경보 규칙 | Azure 기본 기능 (프로브만 Custom) |
 | 판정 | **Case Opener**: 같은 리전 경보를 묶어 Sev A/B/C 결정, 바로 Case Open | Logic App, Custom |
 | 재검증 | **Azure SRE Agent**: Alert Rule과 같은 Sev 표로 실제 신호인지 확인하고 권고 회신 | 제품 기본, 지침 · Skill Custom |
-| 접수 | **Ticket**: Support Case 생성 · Sev 조정 · 메모, 중복 차단 | Logic App, Custom |
+| 접수 | **Ticket**: Support Case 생성 · Sev 조정 · 메모, 리전별 중복 차단 | Logic App, Custom |
+| 보고 | **Notifier**: 결정마다 Slack에 보고 (Case 첫 보고는 채널, 이후는 스레드), Google Chat 등 웹후크 | Logic App, Custom |
 
 <details>
 <summary><b>구성요소 상세 (10개)</b></summary>
@@ -57,10 +59,10 @@ sec-galaxy-image-agent/
 | 3 | 메트릭 | Foundry 요청 결과(5xx, 429, 가용률)와 ①② 결과. 수집 지연 보통 1분 이내 | Azure Monitor Metrics | 기본 기능 |
 | 4 | 로그 | Foundry 진단 로그로 지연(p95)과 원인 분석, Case Opener · Ticket 판단 기록 보존 | Log Analytics Workspace | 기본 기능 (진단 설정) |
 | 5 | 경보 통합 | 메트릭 · 로그 경보를 1분마다 평가해 전달 | Azure Monitor 경보 규칙, Action Group | 기본 기능 (규칙 설정) |
-| 6 | 담당자 알림 | 메일, SMS, 음성 / Teams, Slack(웹훅) | Action Group / Logic Apps | 기본 기능 / **Custom** |
+| 6 | 담당자 알림 | 메일, SMS, 음성 / Case 보고: 모델 정보와 Support 요청 번호를 담아 Slack 채널에 첫 보고, 격상 · 하향 · Agent 확인은 같은 스레드에. 열기 · 격상은 텍스트 웹후크(Google Chat 등)에도 | Action Group / Logic App (Notifier) | 기본 기능 / **Custom** |
 | 7 | Case Opener | 같은 리전의 경보를 묶어 Sev A/B/C 판정, 즉시 ⑨로. Agent 권고는 열린 Case에 사후 반영. 해소된 경보 정리 | Logic App (Consumption) | **Custom** |
 | 8 | 재검증 · RCA | 경보를 직접 받아 읽기 전용으로 조사. Alert Rule과 같은 Sev 표로 실제 신호만 남겨 Sev를 다시 계산하고 권고(`open`, `downgrade_b`, `downgrade_c`, `no_case`)를 회신 | Azure SRE Agent | 제품 기본, Skill · Response plan **Custom** |
-| 9 | Ticket | Support Case 접수, 중복 차단, Sev 격상 · 하향, 닫기 검토 메모 | Logic App (Consumption) | **Custom** |
+| 9 | Ticket | Support Case 접수, 리전별 중복 차단, Sev 격상 · 하향(엔지니어가 맡아 거절되면 메모로 대신하고 담당자 경보), 닫기 검토 메모 | Logic App (Consumption) | **Custom** |
 | 10 | Support Case | Sev A는 critical(전화번호 필수), Sev B는 moderate, Sev C는 minimal | Azure Support API | 기본 기능 (API 호출) |
 
 </details>
@@ -158,12 +160,15 @@ sec-galaxy-image-agent/
 | 3. 재검증 | 신호마다 실제인지 확인하고, 실제 신호만으로 같은 표에서 Sev를 다시 계산 | SRE Agent |
 | 4. 사후 반영 | 같은 Sev는 유지, 낮은 Sev는 하향 + 메모, 실제 신호가 없으면 닫기 검토 메모 | Ticket |
 | 격상 | 같은 장애의 다음 경보가 더 높은 Sev로 판정되면 같은 Case를 격상 | Case Opener, Ticket |
+| 5. 보고 | 열기 · 격상 · 하향 · 닫기 검토 · Agent 확인마다 Slack 스레드에 보고. DRY_RUN 판단도 `[DRY_RUN]`으로 보고 | Notifier |
 
 | Sev | 조건 (5분, 같은 리전, Sample) | Case |
 |---|---|---|
 | **A** | 429 10건 초과 · 지연 p95 15초 초과(2건 이상) · 서로 다른 신호 2종 동시 | critical |
 | **B** | 429 5건 초과 · 지연 p95 10초 초과(2건 이상) · 5xx 1건 이상 중 1종 | moderate |
 | **C** | 실제 이미지 프로브 또는 가용성 테스트만 실패 | minimal |
+
+트래픽이 많은 운영 환경은 5xx · 429를 건수 대신 **비율(%)과 최소 요청 수**로 판정합니다(`useRateAlerts`, [Custom 가이드 4-1](docs/customization.md#4-1-임계값만-바꾸기)). 리전마다 장부가 따로라 us와 eu 장애가 동시에 나도 각자 Case가 열립니다.
 
 **Alert Rule과 SRE Agent 정렬**: Case는 Alert Rule로 열리므로, Agent가 자기 기준으로 Sev를 정하면 Case와 권고가 어긋납니다. Agent 지침과 Skill에 Alert Rule과 같은 Sev 표를 넣고, Agent는 **신호가 실제인지만** 판단하도록 바꿨습니다.
 
@@ -235,6 +240,7 @@ Ticket 워크플로가 Azure Support API로 연 Case의 접수 메일입니다.
 | 판단 기록을 Log Analytics에 보존 | Alert Rule 추가 · 변경 |
 | 관리 ID와 최소 권한 | Agent 판단 규칙 (고객 Agent.md, Skill.md) |
 | DRY_RUN → 실제 Case 단계 전환 | Case 내용, 알림 채널, 연락처 |
+| Slack 보고, 비율 경보, 계약 테스트(CI) | Slack 채널, 비율 기준값 |
 
 **적용 순서**
 
@@ -256,18 +262,22 @@ Ticket 워크플로가 Azure Support API로 연 Case의 접수 메일입니다.
 | 판단 기록 보존 | Case Opener · Ticket 실행 기록을 Log Analytics로 전송 (누가 언제 무엇을 판단했는지) |
 | 최소 권한 | 모든 워크플로가 관리 ID. 경보 조회 · 닫기는 리소스 그룹 범위, Support는 Ticket 워크플로 하나만 구독 범위 |
 | 안전한 전환 | 기본 DRY_RUN(판단만 기록) → `-LiveOption 1`로 실제 Case. 랩 전용 훈련 규칙은 기본 제외 |
-| 설정 분리 | 기본값 < 설정 파일(`-ConfigFile`) < 명령줄. 연락처는 `support.local.json`, 둘 다 커밋 제외 |
+| 설정 분리 | 기본값 < 설정 파일(`-ConfigFile`) < 명령줄. 연락처는 `support.local.json`, Slack 토큰은 `notify.local.json`, 모두 커밋 제외 |
+| Agent 읽기 범위 | 설정 파일의 고객 Foundry 계정과 작업 영역에 읽기 권한을 자동 부여 (다른 구독 가능) |
+| Case 보고 | Slack 채널 첫 보고 + 스레드 갱신. Case ↔ 스레드 연결은 Notifier 실행 기록이라 Storage가 필요 없음 (Storage 공용 네트워크 차단 정책에도 동작) |
+| 계약 테스트 | 경보 이름 ↔ 신호 맵 ↔ Case Opener ↔ Skill이 어긋나면 CI가 실패 ([test_contracts.py](tests/test_contracts.py)) |
 
 **바꿀 것**
 
 | 항목 | 이 저장소 (Sample) | Production에서 할 일 |
 |---|---|---|
-| Sev 기준 · 임계값 | [3장](#3-1안-장애-처리-흐름)의 429 건수, 지연 초, 2종 결합 | 고객 장애 등급과 SLA, 실제 TPS · 지연 기준선으로 `thresholdOverrides` 설정. 건수 대신 비율(%) 권장 |
+| Sev 기준 · 임계값 | [3장](#3-1안-장애-처리-흐름)의 429 건수, 지연 초, 2종 결합 | 고객 장애 등급과 SLA, 실제 TPS · 지연 기준선으로 `thresholdOverrides` 설정. 트래픽이 많으면 `useRateAlerts`로 비율(%) 판정 |
 | Alert Rule | 429 · 지연 · 5xx · 프로브 · 가용성 ([alerts.bicep](infra/modules/alerts.bicep)) | 규칙 추가 · 변경 시 [main.bicep](infra/main.bicep)의 신호 맵에도 등록 (빠지면 Case Opener가 무시) |
 | 장애 시나리오 | 429, 지연, 5xx(훈련) 6종 | 고객 장애 이력과 Postmortem으로 재정의 |
 | Agent 판단 | 이 저장소의 Skill과 Agent 지침 | 고객 Agent.md, Skill.md를 `sre-agent/`에 옮기되 권고 줄 형식(`GALAXY_VERDICT_V1`)은 유지 ([계약](logicapp/README.md#agent-권고-줄)) |
 | 대기 시간 | Agent 권고 대기 8분, 중복 차단 5분 (랩) | Agent 권고 대기 15분, 중복 차단 60분. **중복 차단은 Agent 대기보다 길게** (늦은 권고도 같은 Case에 반영) ([4장](#4-실제-case-종합-테스트) "테스트로 찾아 보완한 점" 7번) |
-| Case 내용 · 알림 | 시험용 `[TEST]` 제목, 메일 | 실제 서비스 정보와 영향 범위, SMS · 음성 · Teams 등 고객 연락 체계 |
+| Case 내용 · 알림 | 시험용 `[TEST]` 제목, 메일, Slack(설정 시) | 실제 서비스 정보와 영향 범위, SMS · 음성 · Slack 채널 등 고객 연락 체계 |
+| 프로브 대상 | 앱과 같은 배포 | 사용률이 높으면 프로브 전용 작은 배포(`probeDeploymentName`). 앱 배포의 429를 정상으로 보는 문제를 피함 |
 
 </details>
 
@@ -277,8 +287,9 @@ Ticket 워크플로가 Azure Support API로 연 Case의 접수 메일입니다.
 |---|---|---|
 | 1 | Sev C 범위 | 지금은 프로브나 가용성 테스트만 실패해도 Sev C(minimal) Case를 엶. 담당자 알림만으로 둘지 결정 |
 | 2 | 지연 경보 보완 | 진단 로그 기반 경보가 1회 울리지 않음. 메트릭 기반 경보와 함께 두는 방안 검토 ([문서](https://learn.microsoft.com/azure/azure-monitor/alerts/alerts-troubleshoot-log#a-log-search-alert-didnt-fire-when-it-should-have)) |
-| 3 | 연락 체계 | critical Case용 전화번호, 24시간 연락 수단, 알림 채널 |
+| 3 | 연락 체계 | critical Case용 전화번호, 24시간 연락 수단, Slack 보고 채널 |
 | 4 | 2안 전환 기준 | 1안 운영에서 Agent 권고 정확도를 쌓은 뒤 Case 전 Agent 대기(2안) 여부 결정 |
+| 5 | Slack에서 Case 조작 | 스레드 멘션으로 코멘트 · Sev 변경을 받을지 결정 (Slack 서명 검증용 Azure Functions 수신기 필요, 다음 단계) |
 
 ## 부록
 
@@ -396,7 +407,7 @@ bash tests/option1-suite.sh ./out 3
 | 가용성 테스트 (Standard) | 2개 × 5개 위치 × 5분 주기 = 월 87,600회 × ₩0.6712 | 59,000 |
 | Blob 장기 보관 | 내보내기 월 70 GB × ₩134.24 + 1년 누적 840 GB × ₩24.70 + 쓰기 트랜잭션 | 36,000 |
 | 로그 경보 | 지연 · 지연 심각 × US/EU = 4개, 1분 주기 × ₩4,027.2 | 17,000 |
-| Logic App (Consumption) | 프로브 월 17,500회 + 경보 월 500회 가정 ≈ 월 15만 동작 | 10,000 |
+| Logic App (Consumption) | 프로브 월 17,500회 + 경보 월 500회 가정 ≈ 월 15만 동작. Notifier는 경보 수만큼이라 1,000원 미만 | 10,000 |
 | 메트릭 경보 | 18개 중 10개 무료, 8개 × ₩134.24 | 2,000 |
 | Action Group, Foundry 계정, Log Analytics 작업 영역 | 리소스 자체 비용 없음 (이메일 · 웹훅 알림은 무료 범위) | 0 |
 | 소계 | | 982,000 |
@@ -408,6 +419,7 @@ bash tests/option1-suite.sh ./out 3
   - 작은 이미지(출력 약 300 토큰): 분당 약 540건, 월 약 2,360만 건. **로그는 이 큰 쪽으로 잡았습니다**
 - **랩 측정값**: 요청 로그 1건 약 1.2 KB, Case Opener 실행 1회 약 95 동작 (2026-12-07~14).
 - **PTU는 사용률과 무관**: 배포한 PTU만큼 과금되고 사용률은 요청 수와 로그 양에만 영향을 줍니다. 프로브 이미지(월 약 1.75만 장)도 PTU 안에서 처리됩니다.
+- **비율 경보를 켜면**(`useRateAlerts`): 로그 경보 6개(3종 × 2리전) 월 약 24,000원이 늘고, 꺼지는 건수 메트릭 경보만큼 조금 줄어듭니다.
 - 빠진 비용: 모델(PTU), Microsoft Support 계약(Unified 등), 네트워크 전송, 고객 Log Analytics의 다른 데이터.
 
 <details>

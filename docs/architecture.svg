@@ -76,7 +76,7 @@
 <rect x="1000" y="450" width="450" height="96" rx="10" class="b"/>
 <text x="1225" y="474" class="h">담당자 알림</text>
 <rect x="1014" y="484" width="204" height="52" rx="8" fill="#fff" stroke="#b8c4d0"/><text x="1116" y="505" class="s" fill="#1f2d3d">메일 · SMS · 음성</text><text x="1116" y="526" class="p">Action Group</text>
-<rect x="1232" y="484" width="204" height="52" rx="8" class="c"/><text x="1334" y="505" class="s" fill="#1f2d3d">Teams · Slack</text><text x="1334" y="526" class="p">Logic App</text>
+<rect x="1232" y="484" width="204" height="52" rx="8" class="c"/><text x="1334" y="505" class="s" fill="#1f2d3d">Slack 스레드 · 웹후크</text><text x="1334" y="526" class="p">Logic App (Notifier)</text>
 <path class="l" d="M932 498H998"/>
 
 <!-- respond -->
@@ -93,11 +93,12 @@
 
 <!-- result -->
 <rect x="230" y="746" width="330" height="100" rx="10" class="c"/>
-<text x="395" y="776" class="h">Ticket</text><text x="395" y="798" class="p">Logic App (Consumption)</text><text x="395" y="820" class="s">60분 중복 차단 · 동시 장애 1건</text><text x="395" y="838" class="s">Sev 격상 · Agent 권고로 하향 · 메모</text>
+<text x="395" y="776" class="h">Ticket</text><text x="395" y="798" class="p">Logic App (Consumption)</text><text x="395" y="820" class="s">리전별 60분 중복 차단 · Case 번호 회신</text><text x="395" y="838" class="s">Sev 격상 · Agent 권고로 하향 · 메모</text>
 <rect x="600" y="746" width="330" height="100" rx="10" class="b"/>
 <text x="765" y="776" class="h">Microsoft Support 케이스</text><text x="765" y="798" class="p">Azure Support API</text><text x="765" y="820" class="s">A critical(전화번호 필수) · B moderate · C minimal</text><text x="765" y="838" class="s">dryRun=false일 때만 생성</text>
 <path class="lo" d="M395 698V744"/>
 <path class="lo" d="M562 796H598"/>
+<path class="l" d="M560 766H580V722H1465V510H1440"/><text x="1010" y="740" class="e">Ticket → Notifier: 결정마다 보고 (첫 보고 채널 · 이후 스레드)</text>
 
 <!-- legend -->
 <line x1="1010" y1="760" x2="1060" y2="760" stroke="#e8590c" stroke-width="2.4"/><text x="1072" y="765" class="e">케이스 경로 · Sev A = 429·지연 A 한도 또는 신호 2종</text>

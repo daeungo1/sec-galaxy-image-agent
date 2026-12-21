@@ -1,0 +1,228 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "slackChannel": {
+      "type": "String",
+      "defaultValue": "",
+      "metadata": { "description": "Slack channel ID for case reports. Empty: no Slack." }
+    },
+    "arm": { "type": "String", "metadata": { "description": "Azure Resource Manager endpoint of the cloud." } },
+    "selfId": {
+      "type": "String",
+      "metadata": { "description": "Resource ID of this workflow: its own run history maps a case to its Slack thread." }
+    },
+    "notify": {
+      "type": "SecureObject",
+      "defaultValue": {},
+      "metadata": {
+        "description": "slackBotToken, optional slackApi { base, queries, authHeader } (lab mock only) and webhooks (text webhooks such as Google Chat). Secure: never shown in run history."
+      }
+    },
+    "serviceInfo": {
+      "type": "Object",
+      "defaultValue": {},
+      "metadata": { "description": "Per region key: location, account, deployment, model, version. Shown in every report." }
+    },
+    "testNote": {
+      "type": "String",
+      "defaultValue": "",
+      "metadata": { "description": "Non-empty marks reports as tests: [TEST] in the headline." }
+    }
+  },
+  "triggers": {
+    "manual": {
+      "type": "Request",
+      "kind": "Http",
+      "description": "Called by the Ticket workflow after each case decision. Runs one at a time, so the first report of a case exists before its replies. clientTrackingId is the case name: the runs of one case find each other by it.",
+      "correlation": { "clientTrackingId": "@{triggerBody()?['caseName']}" },
+      "inputs": {
+        "schema": {
+          "type": "object",
+          "required": ["caseName", "outcome", "sev", "region"],
+          "properties": {
+            "caseName": { "type": "string" },
+            "outcome": { "type": "string", "enum": ["opened", "escalated", "downgraded", "reviewed", "confirmed"] },
+            "sev": { "type": "string", "enum": ["A", "B", "C"] },
+            "region": { "type": "string" },
+            "reason": { "type": "string" },
+            "summary": { "type": "string" },
+            "alertId": { "type": "string" },
+            "firedAt": { "type": "string" },
+            "dryRun": { "type": "boolean" },
+            "supportTicketId": { "type": "string" }
+          }
+        }
+      },
+      "runtimeConfiguration": { "concurrency": { "runs": 1, "maximumWaitingRuns": 50 } }
+    }
+  },
+  "actions": {
+    "Accepted": {
+      "type": "Response",
+      "description": "Answer the Ticket workflow at once: a slow or failing report must never hold up or fail a case decision. 200, not 202: a 202 asks the caller to poll.",
+      "kind": "Http",
+      "inputs": { "statusCode": 200, "body": { "accepted": true } },
+      "operationOptions": "Asynchronous",
+      "runAfter": {}
+    },
+    "Info": {
+      "type": "Compose",
+      "description": "Model facts of the region from serviceInfo (main.bicep): location, account, deployment, model, version.",
+      "inputs": "@coalesce(parameters('serviceInfo')?[triggerBody()?['region']], json('{}'))",
+      "runAfter": { "Accepted": ["Succeeded"] }
+    },
+    "Headline": {
+      "type": "Compose",
+      "description": "CUSTOMIZE: first line of every report, by outcome. [DRY_RUN] means no case was filed; [TEST] marks lab cases.",
+      "inputs": "@{concat(if(equals(triggerBody()?['dryRun'], true), '[DRY_RUN] ', ''), if(empty(parameters('testNote')), '', '[TEST] '), if(equals(triggerBody()?['outcome'], 'opened'), concat('[Sev ', triggerBody()?['sev'], '] Galaxy Image case opened: ', triggerBody()?['region'], ' (', coalesce(outputs('Info')?['location'], '-'), ')'), if(equals(triggerBody()?['outcome'], 'escalated'), concat('Escalated to Sev ', triggerBody()?['sev'], ': a later alert of the same incident'), if(equals(triggerBody()?['outcome'], 'downgraded'), concat('Lowered to Sev ', triggerBody()?['sev'], ' on the SRE Agent verdict'), if(equals(triggerBody()?['outcome'], 'reviewed'), 'SRE Agent found no failing traffic: closure review requested (a person decides)', concat('SRE Agent confirmed the rule Sev ', triggerBody()?['sev']))))))}",
+      "runAfter": { "Info": ["Succeeded"] }
+    },
+    "Details": {
+      "type": "Compose",
+      "description": "CUSTOMIZE: report body. Case number (the number to quote to Microsoft), model facts, signals, alert.",
+      "inputs": "@{concat('Case: ', triggerBody()?['caseName'], if(equals(triggerBody()?['dryRun'], true), ' (not filed, DRY_RUN)', if(empty(triggerBody()?['supportTicketId']), '', concat(' / Support request ', triggerBody()?['supportTicketId']))), decodeUriComponent('%0A'), 'Model: ', coalesce(outputs('Info')?['model'], '-'), ' ', coalesce(outputs('Info')?['version'], ''), ', deployment ', coalesce(outputs('Info')?['deployment'], '-'), ', account ', coalesce(outputs('Info')?['account'], '-'), decodeUriComponent('%0A'), coalesce(triggerBody()?['summary'], triggerBody()?['reason'], ''), decodeUriComponent('%0A'), 'Alert fired ', coalesce(triggerBody()?['firedAt'], '-'), ' (', coalesce(triggerBody()?['reason'], '-'), ')')}",
+      "runAfter": { "Headline": ["Succeeded"] }
+    },
+    "To_webhooks": {
+      "type": "If",
+      "description": "Text webhooks (for example a Google Chat space): only new and escalated cases, the case number and model facts. A failed POST fails this action, which the self-check rule reports (ActionsFailed), but not the run: the run must still succeed so that its threadTs output keeps the Slack thread for the next report.",
+      "expression": "@and(contains(createArray('opened', 'escalated'), triggerBody()?['outcome']), greater(length(coalesce(parameters('notify')?['webhooks'], json('[]'))), 0))",
+      "actions": {
+        "Each_webhook": {
+          "type": "Foreach",
+          "description": "Loops over indexes, not URLs, so the webhook URLs (which carry their keys) never appear in run history.",
+          "foreach": "@range(0, length(parameters('notify')?['webhooks']))",
+          "actions": {
+            "Post_webhook": {
+              "type": "Http",
+              "description": "POST {\"text\": ...}, the format Google Chat and Slack incoming webhooks accept.",
+              "inputs": {
+                "method": "POST",
+                "uri": "@{parameters('notify')?['webhooks']?[items('Each_webhook')]}",
+                "headers": { "Content-Type": "application/json; charset=utf-8" },
+                "body": { "text": "@{concat(outputs('Headline'), decodeUriComponent('%0A'), outputs('Details'))}" }
+              },
+              "runtimeConfiguration": { "secureData": { "properties": ["inputs"] } },
+              "runAfter": {}
+            }
+          },
+          "runtimeConfiguration": { "concurrency": { "repetitions": 1 } },
+          "runAfter": {}
+        }
+      },
+      "else": { "actions": {} },
+      "runAfter": { "Details": ["Succeeded"] }
+    },
+    "To_slack": {
+      "type": "If",
+      "description": "Slack: the first report of a case goes to the channel, every later one into its thread.",
+      "expression": "@not(empty(parameters('slackChannel')))",
+      "actions": {
+        "Get_thread": {
+          "type": "Http",
+          "description": "Run history is the case-to-thread map, like the Ticket ledger: a Succeeded run of this case carries the thread ts in its outputs (threadTs). No storage account to reach, so a policy that closes storage to public networks does not matter. $top is applied before the filter (lab-tested: $top=1 came back empty whenever another case ran last), so read the newest 250 runs; a case whose first report is older than that starts a new thread.",
+          "inputs": {
+            "method": "GET",
+            "uri": "@{parameters('arm')}@{substring(parameters('selfId'), 1)}/runs",
+            "queries": {
+              "api-version": "2019-05-01",
+              "$top": "250",
+              "$filter": "@{concat('ClientTrackingId eq ''', triggerBody()?['caseName'], ''' and Status eq ''Succeeded''')}"
+            },
+            "authentication": { "type": "ManagedServiceIdentity", "audience": "@parameters('arm')" }
+          },
+          "runAfter": {}
+        },
+        "Threaded_runs": {
+          "type": "Query",
+          "description": "Runs of this case that posted to Slack, newest first. Checks the case name again in case the service ignores the filter.",
+          "inputs": {
+            "from": "@if(equals(actions('Get_thread')?['status'], 'Succeeded'), coalesce(body('Get_thread')?['value'], json('[]')), json('[]'))",
+            "where": "@and(equals(item()?['properties']?['correlation']?['clientTrackingId'], triggerBody()?['caseName']), not(empty(coalesce(item()?['properties']?['outputs']?['threadTs']?['value'], ''))))"
+          },
+          "runAfter": { "Get_thread": ["Succeeded", "Failed", "TimedOut"] }
+        },
+        "Thread": {
+          "type": "Compose",
+          "description": "Thread ts of the case, or empty when this is its first report (or the lookup failed: then the report starts a new thread rather than being lost).",
+          "inputs": "@{coalesce(first(body('Threaded_runs'))?['properties']?['outputs']?['threadTs']?['value'], '')}",
+          "runAfter": { "Threaded_runs": ["Succeeded"] }
+        },
+        "First_message": {
+          "type": "Compose",
+          "description": "Message as the first report of a case (no thread).",
+          "inputs": {
+            "channel": "@parameters('slackChannel')",
+            "text": "@{concat(outputs('Headline'), decodeUriComponent('%0A'), outputs('Details'))}",
+            "metadata": {
+              "event_type": "galaxy_case",
+              "event_payload": {
+                "caseName": "@triggerBody()?['caseName']",
+                "region": "@triggerBody()?['region']",
+                "sev": "@triggerBody()?['sev']"
+              }
+            }
+          },
+          "runAfter": { "Thread": ["Succeeded"] }
+        },
+        "Message": {
+          "type": "Compose",
+          "description": "chat.postMessage body. Replies set thread_ts; escalations are also shown in the channel (reply_broadcast). The metadata names the case, so a later Slack receiver can find the case from its thread.",
+          "inputs": "@if(empty(outputs('Thread')), outputs('First_message'), setProperty(setProperty(outputs('First_message'), 'thread_ts', outputs('Thread')), 'reply_broadcast', equals(triggerBody()?['outcome'], 'escalated')))",
+          "runAfter": { "First_message": ["Succeeded"] }
+        },
+        "Post": {
+          "type": "Http",
+          "description": "Slack Web API chat.postMessage with the bot token. Slack answers HTTP 200 also on errors; Slack_ok checks the ok field.",
+          "inputs": {
+            "method": "POST",
+            "uri": "@{coalesce(parameters('notify')?['slackApi']?['base'], 'https://slack.com/api/')}chat.postMessage",
+            "queries": "@coalesce(parameters('notify')?['slackApi']?['queries'], json('{}'))",
+            "headers": "@setProperty(json('{\"Content-Type\":\"application/json; charset=utf-8\"}'), coalesce(parameters('notify')?['slackApi']?['authHeader'], 'Authorization'), concat('Bearer ', parameters('notify')?['slackBotToken']))",
+            "body": "@outputs('Message')"
+          },
+          "runtimeConfiguration": { "secureData": { "properties": ["inputs"] } },
+          "runAfter": { "Message": ["Succeeded"] }
+        },
+        "Slack_ok": {
+          "type": "If",
+          "description": "Slack refused the message (wrong token, channel, or the bot is not in the channel): fail the run so that the self-check rule tells people.",
+          "expression": "@equals(body('Post')?['ok'], true)",
+          "actions": {
+            "Root_ts": {
+              "type": "Compose",
+              "description": "Thread ts of the case (the first report's ts). Becomes the run output threadTs that the next report of this case reads.",
+              "inputs": "@{if(empty(outputs('Thread')), body('Post')?['ts'], outputs('Thread'))}",
+              "runAfter": {}
+            }
+          },
+          "else": {
+            "actions": {
+              "Slack_failed": {
+                "type": "Terminate",
+                "description": "Report not delivered. The case itself is not affected.",
+                "inputs": {
+                  "runStatus": "Failed",
+                  "runError": {
+                    "code": "SlackRejected",
+                    "message": "@{coalesce(body('Post')?['error'], 'no ok field in the Slack response')}"
+                  }
+                }
+              }
+            }
+          },
+          "runAfter": { "Post": ["Succeeded"] }
+        }
+      },
+      "else": { "actions": {} },
+      "runAfter": { "To_webhooks": ["Succeeded", "Failed", "Skipped"] }
+    }
+  },
+  "outputs": {
+    "threadTs": {
+      "type": "String",
+      "value": "@{coalesce(actions('Root_ts')?['outputs'], '')}"
+    }
+  }
+}

@@ -1,9 +1,11 @@
 # tests: 랩 시험 도구
 
-**랩에서 실제 트래픽과 훈련 규칙으로 장애를 일으키고, 경보 → Case → Agent 권고를 기록하는 도구입니다.** 운영 리소스 그룹에는 쓰지 않습니다. 실제 이미지 요청(과금)을 보내고 규칙을 켜고 끕니다.
+**계약 테스트(CI)와 랩 시험 도구입니다.** 랩 도구는 실제 트래픽과 훈련 규칙으로 장애를 일으키고 경보 → Case → Agent 권고를 기록합니다. 실제 이미지 요청(과금)을 보내고 규칙을 켜고 끄므로 운영 리소스 그룹에는 쓰지 않습니다.
 
 | 파일 | 내용 |
 |---|---|
+| [test_contracts.py](test_contracts.py) | 계약 테스트 (CI가 매번 실행): 경보 이름 ↔ 신호 맵 ↔ Case Opener ↔ Skill, Ticket의 리전별 장부와 PATCH 대체 경로, Notifier의 비밀값 보호. `python tests/test_contracts.py -v` |
+| [lab-harness/](lab-harness/) | 경보·트래픽·Slack 없이 Ticket 장부와 Slack 보고를 단계별로 시험 (Slack 대역 + Ticket 전달 Logic App, 9단계 시나리오) |
 | [drill.py](drill.py) | 명령 모음: 트래픽(429, 지연, 400), 규칙 켜기 · 끄기, 대기, 결과 보고, `[TEST]` Case 닫기. 사용법은 파일 첫 주석 |
 | [option1-suite.sh](option1-suite.sh) | 1안 종합 시험: Sev A · B · C와 오탐 조건을 차례로 실행하고 Case를 닫음 |
 | [html-baseline/](html-baseline/) | 처음 설계 문서(HTML)의 Case Opener를 그대로 옮긴 비교용 워크플로. `deploy.ps1 -IncludeBaseline`일 때만 배포 |

@@ -1,0 +1,7 @@
+{
+  "_readme": "Copy to notify.local.json (never committed) and pass it with deploy.ps1 -NotifyFile. Set slackChannel in the config file.",
+  "slackBotToken": "xoxb-...",
+  "webhooks": [
+    "https://chat.googleapis.com/v1/spaces/<space>/messages?key=<key>&token=<token>"
+  ]
+}

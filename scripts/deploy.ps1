@@ -8,6 +8,8 @@
   2. Deploys infra/main.bicep: endpoints and probes, alert rules, Case Opener and Ticket workflows.
   3. With -LiveOption, grants that option's Ticket workflow Support Request Contributor on the subscription,
      so that it opens real Azure Support cases. Without it every option stays in DRY_RUN.
+  Case reports go to Slack when the config sets slackChannel and -NotifyFile gives the bot token; DRY_RUN decisions
+  are reported too, marked [DRY_RUN], so the team can compare them with real incidents before going live.
 
   Settings come from three places, later ones winning:
     defaults in infra/main.bicep  <  -ConfigFile (JSON, keys are main.bicep parameter names)  <  parameters given here
@@ -22,6 +24,8 @@
   The option that calls Azure Support. 0 keeps everything in DRY_RUN. Needs -SupportFile.
 .PARAMETER SupportFile
   JSON with serviceId, problemClassificationId and contact (support.example.json). Never commit the real file.
+.PARAMETER NotifyFile
+  JSON with slackBotToken and optional webhooks (notify.example.json). Never commit the real file.
 .PARAMETER TestNote
   Marks real cases as tests: [TEST] in the title and this text first in the description. Leave empty in production.
 .PARAMETER SevBWindowSec
@@ -68,6 +72,7 @@ param(
   [hashtable]$Thresholds = @{},
   [ValidateSet(0, 1, 2, 3)][int]$LiveOption = 0,
   [string]$SupportFile = '',
+  [string]$NotifyFile = '',
   [string]$TestNote = '',
   [switch]$IncludeDrills,
   [switch]$IncludeBaseline,
@@ -89,6 +94,9 @@ if ($LiveOption -ne 0) {
   # Without it, the Ticket workflow files Sev A as moderate and says so in the title.
   if (-not $support.contact.phoneNumber) { Write-Warning "$SupportFile has no contact.phoneNumber: the Support API rejects 'critical' tickets without one, so Sev A will be filed as moderate." }
 }
+
+# --- Report channels -------------------------------------------------------------------------------------------
+$notify = $NotifyFile ? (Get-Content $NotifyFile -Raw | ConvertFrom-Json -AsHashtable) : @{}
 
 # --- Template parameters ---------------------------------------------------------------------------------------
 # Each entry: main.bicep parameter = value from this script. 'from' names the script parameter it comes from, so that
@@ -123,6 +131,8 @@ $values.dryRun = $true
 $values.liveOption = $LiveOption
 $values.testNote = $TestNote
 $values.support = $support
+$values.notify = $notify
+if ($values.slackChannel -and -not $notify.slackBotToken) { Write-Warning 'slackChannel is set but -NotifyFile has no slackBotToken: every Slack report will fail.' }
 
 # The agent verdict (and, in options 2 and 3, a Sev B signal that waits out its window) must still find the open case
 # of the same incident. With a shorter dedupe window a late verdict finds nothing to adjust, or a second case opens.
@@ -134,7 +144,12 @@ if ($values.dedupeMinutes * 60 -le $values.sevBWindowSec) {
 # -WhatIf changes nothing: the resource group and the agent must already exist.
 if (-not $WhatIf) {
   az group create -n $ResourceGroup -l $values.location --tags workload=galaxy-image -o none
-  if (-not $SkipAgent) { & "$PSScriptRoot/deploy-sre-agent.ps1" -ResourceGroup $ResourceGroup -Location $values.location -AgentName $SreAgentName }
+  if (-not $SkipAgent) {
+    # The agent must read the customer's Foundry accounts and workspace, wherever they live.
+    $accountScopes = @($values.regions | Where-Object { $_.accountId } | ForEach-Object { [string]$_.accountId })
+    $workspaceScope = [string]($values.existingWorkspaceId ?? '')
+    & "$PSScriptRoot/deploy-sre-agent.ps1" -ResourceGroup $ResourceGroup -Location $values.location -AgentName $SreAgentName -AdditionalScopes $accountScopes -WorkspaceScope $workspaceScope
+  }
 }
 
 # Only Azure Monitor Action Groups may call the Case Opener: allow the IPv4 ranges of the ActionGroup service tag.
@@ -152,7 +167,7 @@ try {
   $result = az deployment group $verb -g $ResourceGroup -n galaxy-image -f "$root/infra/main.bicep" -p "@$file" --query ($WhatIf ? '@' : 'properties.{state:provisioningState,accounts:outputs.accountNames.value,tickets:outputs.ticketPrincipals.value}') -o json
   $result
 }
-finally { Remove-Item $file } # it holds the Support contact
+finally { Remove-Item $file } # it holds the Support contact and the Slack token
 
 # --- Live option -----------------------------------------------------------------------------------------------
 if ($LiveOption -ne 0 -and -not $WhatIf) {
