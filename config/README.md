@@ -21,6 +21,7 @@
 | `includeDrills` | 훈련 · 오탐 규칙 | false |
 | `thresholdOverrides` | Sev 임계값 변경 | 고객 Sev 기준 |
 | `useRateAlerts`, `rateThresholdOverrides` | 5xx · 429를 건수 대신 비율(%)과 최소 요청 수로 판정 | true, 고객 트래픽 기준 |
+| `onCall` | 담당자 경보 수신자 `{ emails, sms, voice }` (Action Group `ag-img-notify`). 재배포해도 유지 | `{ "emails": ["oncall@example.com"] }` |
 | `slackChannel` | Case 보고 Slack 채널 ID | `C0123456789` |
 
 Support 연락처와 Slack 토큰 · 웹후크 · 보고 메일 주소는 여기에 넣지 않고 `support.local.json`(`-SupportFile`), `notify.local.json`(`-NotifyFile`)으로 따로 넘깁니다.

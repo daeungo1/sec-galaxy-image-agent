@@ -345,6 +345,21 @@ class NotifierTests(unittest.TestCase):
         alerts = (ROOT / "infra/modules/alerts.bicep").read_text(encoding="utf-8")
         self.assertIn("namespace: workflow, metric: 'ActionsFailed'", alerts)
 
+    def test_on_call_receivers_come_from_the_config_file(self) -> None:
+        # Redeploying without -NotifyEmail must not drop the on-call people: they live in the config file (onCall).
+        main = (ROOT / "infra/main.bicep").read_text(encoding="utf-8")
+        alerts = (ROOT / "infra/modules/alerts.bicep").read_text(encoding="utf-8")
+        self.assertIn("param onCall object", main)
+        self.assertIn("onCall: onCall", main)
+        for receivers in ("emailReceivers", "smsReceivers", "voiceReceivers"):
+            self.assertIn(receivers, alerts)
+        sample = json.loads((ROOT / "config/production.sample.json").read_text(encoding="utf-8"))
+        self.assertIn("emails", sample["onCall"])
+        self.assertNotIn("notifyEmail", sample)
+        guide = (ROOT / "docs/deployment-guide.md").read_text(encoding="utf-8")
+        for rule in ("img-probe-", "img-reach-", "img-5xx-", "img-avr-", "img-dur-", "img-latency-", "img-latcrit-", "img-429-", "img-429crit-"):
+            self.assertIn(rule, guide, "the deployment guide lists every alert rule")
+
     def test_email_report_is_optional_and_hides_addresses(self) -> None:
         email = self.notifier["actions"]["To_email"]
         # Off unless both the recipients and the Outlook connection exist.

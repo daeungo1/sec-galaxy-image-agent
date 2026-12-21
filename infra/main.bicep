@@ -101,8 +101,14 @@ param support object = {}
 @description('IPv4 ranges of the ActionGroup service tag. Only these may call the Case Opener trigger.')
 param actionGroupRanges array
 
-@description('On-call e-mail address. Empty disables e-mail.')
+@description('On-call e-mail address (one). Kept for the -NotifyEmail switch; onCall below takes several people.')
 param notifyEmail string = ''
+
+// CUSTOMIZE: on-call people (Action Group ag-img-notify). Put them in the config file so every redeploy keeps them.
+// Which alert rules reach them is listed in docs/deployment-guide.md (section 4) and set in modules/alerts.bicep.
+@secure()
+@description('On-call receivers: { emails: [..], sms: [{ countryCode, phoneNumber }], voice: [{ countryCode, phoneNumber }] }.')
+param onCall object = {}
 
 // CUSTOMIZE: case reports (modules/notifier.bicep). The token, webhook URLs and e-mail addresses come from notify.local.json.
 @description('Slack channel ID for case reports (first report in the channel, later ones in its thread). Empty: no Slack.')
@@ -330,6 +336,7 @@ module alerts 'modules/alerts.bicep' = {
     workspaceId: workspaceId
     deploymentName: deploymentName
     notifyEmail: notifyEmail
+    onCall: onCall
     includeDrills: includeDrills
     probeEnabled: probeEnabled
     thresholds: limits

@@ -22,16 +22,17 @@ infra/main.bicep 기본값  <  -ConfigFile (JSON, 키 = main.bicep 파라미터 
 ./scripts/deploy.ps1 -ConfigFile ./config/production.local.json -WhatIf
 
 # DRY_RUN: Case를 열지 않고 판단만 기록
-./scripts/deploy.ps1 -ConfigFile ./config/production.local.json -NotifyEmail oncall@example.com
+./scripts/deploy.ps1 -ConfigFile ./config/production.local.json -NotifyFile ./notify.local.json
 
 # 실제 Case 접수 + Slack · 메일 보고
-./scripts/deploy.ps1 -ConfigFile ./config/production.local.json -LiveOption 1 -SupportFile ./support.local.json -NotifyFile ./notify.local.json -NotifyEmail oncall@example.com
+./scripts/deploy.ps1 -ConfigFile ./config/production.local.json -LiveOption 1 -SupportFile ./support.local.json -NotifyFile ./notify.local.json
 ```
 
 ## 주의
 
 - **권한**: 배포 계정에 리소스 그룹 Owner(또는 Contributor + User Access Administrator)가 필요합니다. 관리 ID 역할 할당을 만들기 때문입니다. `-LiveOption`은 구독 범위 역할 할당 권한도 필요합니다.
 - **비밀값**: `support.local.json`, `notify.local.json`은 임시 파라미터 파일로만 전달되고 배포 후 지웁니다. 저장소에 커밋하지 않습니다.
+- **담당자 알림**: 설정 파일 `onCall`(메일 · SMS · 음성)에 둡니다. `-NotifyEmail`로 한 명을 줄 수도 있지만 명령마다 붙여야 하고, 빠뜨리면 그 수신자가 지워집니다. 수신자가 하나도 없으면 경고합니다.
 - **메일 보고**: `notify.local.json`에 `emails`가 있으면 Office 365 Outlook 연결 `office365-img-notify`를 만듭니다. 연결은 승인 전 상태로 만들어지므로, 배포가 끝나면 경고대로 포털에서 한 번 승인합니다. 승인 전에는 메일 보고가 실패하고 Notifier 자체 감시 경보가 알립니다.
 - **Agent 범위**: 이 리소스 그룹에 더해 설정 파일의 `regions[].accountId`(Reader, Monitoring Reader)와 `existingWorkspaceId`(Log Analytics Reader)를 자동으로 읽게 합니다. 다른 구독에 있어도 됩니다. 그 밖의 범위는 `deploy-sre-agent.ps1 -AdditionalScopes`로 넘깁니다.
 - **비용**: SRE Agent는 조사하지 않아도 시간당 과금되고, 중지가 아니라 삭제해야 멈춥니다.

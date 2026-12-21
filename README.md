@@ -15,6 +15,9 @@ Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에�
 > 4. **Production 준비**: 고객의 기존 Foundry 계정에 연결, 기준값은 설정 파일에서 Custom, 운영 전 결정 4건
 >    - 4-1. 이 저장소는 워크플로 정의 샘플. 고객이 fork해서 [Custom 가이드](docs/customization.md)와 코드의 `CUSTOMIZE:` 표시를 따라 고쳐 씀
 
+> [!TIP]
+> **처음 받았다면** [배포 가이드](docs/deployment-guide.md)부터 보세요. 준비물, 만들어지는 리소스, Alert rule 목록과 기본값, 연락 대상(담당자 · Support 연락처 · Case 보고) 설정, DRY_RUN → 실제 Case 순서가 한 문서에 있습니다.
+
 > [!NOTE]
 > Sev 기준, 임계값, 장애 시나리오는 **검증용 Sample**입니다. Production에서는 고객의 장애 등급, 실제 트래픽, 연락 체계에 맞춰 다시 정합니다.
 
@@ -30,7 +33,7 @@ sec-galaxy-image-agent/
 ├─ sre-agent/     SRE Agent 지침과 Skill (Alert Rule과 같은 Sev 표)                  → sre-agent/README.md
 ├─ scripts/       deploy.ps1 (전체 배포), deploy-sre-agent.ps1 (Agent)              → scripts/README.md
 ├─ tests/         계약 테스트(CI), 랩 시험 도구 (drill.py, lab-harness, 처음 설계 비교) → tests/README.md
-├─ docs/          아키텍처 · 흐름 SVG, 검증 기록, Custom 가이드                       → docs/README.md
+├─ docs/          배포 가이드, Custom 가이드, 아키텍처 · 흐름 SVG, 검증 기록          → docs/README.md
 ├─ support.example.json   Support 연락처 템플릿 (support.local.json으로 복사, 커밋 금지)
 └─ notify.example.json    Slack 토큰 · 웹후크 · 보고 메일 주소 템플릿 (notify.local.json으로 복사, 커밋 금지)
 ```
@@ -244,11 +247,11 @@ Ticket 워크플로가 Azure Support API로 연 Case의 접수 메일입니다.
 
 **적용 순서**
 
-1. **설정**: 계정 ID, 배포 이름, 임계값은 설정 파일에, 연락처와 전화번호는 `support.local.json`에 입력
+1. **설정**: 계정 ID, 배포 이름, 임계값, 담당자(`onCall`)는 설정 파일에, Support 연락처와 전화번호는 `support.local.json`에 입력
 2. **DRY_RUN 배포**: Case를 열지 않고 판단만 기록, 며칠간 실제 장애 이력과 비교
 3. **조정 후 실제 적용**: 임계값을 맞춘 뒤 `-LiveOption 1`로 다시 배포
 
-바꿀 위치와 함께 고쳐야 하는 파일은 [Fork 후 Custom 가이드](docs/customization.md)에 정리했습니다.
+단계별 명령과 확인 방법은 [배포 가이드](docs/deployment-guide.md)에, 바꿀 위치와 함께 고쳐야 하는 파일은 [Fork 후 Custom 가이드](docs/customization.md)에 정리했습니다.
 
 <details>
 <summary><b>Production 준비 · Custom 항목 상세</b></summary>

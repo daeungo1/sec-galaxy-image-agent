@@ -133,6 +133,10 @@ $values.liveOption = $LiveOption
 $values.testNote = $TestNote
 $values.support = $support
 $values.notify = $notify
+$onCall = $values.onCall ?? @{}
+if (-not $values.notifyEmail -and -not ($onCall.emails -or $onCall.sms -or $onCall.voice)) {
+  Write-Warning 'No on-call receivers (onCall in the config file, or -NotifyEmail): alerts reach the Case Opener but nobody is mailed.'
+}
 if ($values.slackChannel -and -not $notify.slackBotToken) { Write-Warning 'slackChannel is set but -NotifyFile has no slackBotToken: every Slack report will fail.' }
 if ($notify.emails -and -not $values.ContainsKey('emailReports')) { $values.emailReports = $true } # recipients listed: create the mail connection
 

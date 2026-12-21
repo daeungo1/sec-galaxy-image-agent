@@ -22,7 +22,7 @@
 | 비율(%) 경보 | 설정 파일 `useRateAlerts`, `rateThresholdOverrides` | 5xx · 429 건수 규칙 대신 비율 규칙(`img-5xxrate`, `img-429rate`, `img-429critrate`). 최소 요청 수(`minRequests`) 미만이면 울리지 않음 ([4-1](#4-1-임계값만-바꾸기)) |
 | Agent 대기, 중복 차단 | 설정 파일 `sevBWindowSec`, `dedupeMinutes` | 운영 900초, 60분. 중복 차단이 대기보다 길어야 함 |
 | 프로브 | 설정 파일 `probeEnabled`, `probeIntervalMinutes` | 요청 내용(프롬프트, 크기)은 [probe.json](../logicapp/probe.json)의 `Generate` |
-| 담당자 알림 | `-NotifyEmail`, [alerts.bicep](../infra/modules/alerts.bicep)의 `notify` | 이메일 외 SMS, 음성, ITSM 웹훅은 `notify`에 수신자 추가 |
+| 담당자 알림 | 설정 파일 `onCall` (`emails`, `sms`, `voice`) | 어떤 규칙이 담당자에게 가는지는 [배포 가이드 4장](deployment-guide.md#4-alert-rule). ITSM 웹훅 · Teams는 [alerts.bicep](../infra/modules/alerts.bicep)의 `notify`에 추가 |
 | Case 보고 (Slack, 메일, 웹후크) | 설정 파일 `slackChannel`, `notify.local.json`(`-NotifyFile`) | [notify.example.json](../notify.example.json)을 복사. Slack 봇 토큰(`chat:write`), 메일 수신자 `emails`(배포 후 Outlook 연결 한 번 승인), 텍스트 웹후크(Google Chat 등). 문구는 [notifier.json](../logicapp/notifier.json) `Headline`, `Details`. 커밋 금지 |
 | Support 연락처 | `support.local.json` | [support.example.json](../support.example.json)을 복사. Sev A(critical)는 전화번호 필수. 커밋 금지 |
 | Case 이름 접두사 | [case-opener.bicep](../infra/modules/case-opener.bicep)의 `service` | `galaxy-image-<리전>-<시각>` 형식 |
@@ -34,7 +34,7 @@
 ## 2. 순서
 
 1. **fork와 설정 파일**: `config/production.sample.json`을 `config/production.local.json`으로 복사합니다. `*.local.*`은 `.gitignore`에 있어 커밋되지 않습니다.
-2. **환경 값**: `regions[].accountId`, `deploymentName`, `existingWorkspaceId`, `notifyEmail`을 채웁니다.
+2. **환경 값**: `regions[].accountId`, `deploymentName`, `existingWorkspaceId`, `onCall`을 채웁니다. 명령과 확인 방법은 [배포 가이드](deployment-guide.md)에 있습니다.
 3. **Sev 기준**: 숫자만 바꾸면 `thresholdOverrides`로 충분합니다. 조합(예: "2종 동시면 Sev A")을 바꾸면 [3장](#3-함께-바꿔야-하는-곳)의 Sev 표 3곳을 함께 고칩니다.
 4. **Support 연락처와 보고 채널**: `support.local.json`을 만듭니다. `serviceId`와 `problemClassificationId`는 `az support services list`로 찾습니다. Slack 보고를 쓰면 `notify.local.json`과 설정 파일 `slackChannel`도 채웁니다(봇을 채널에 초대). 메일 보고는 `notify.local.json`의 `emails`만 채우고, 첫 배포 뒤 API 연결 `office365-img-notify`를 승인합니다(보내는 메일함은 공용 · 서비스 메일함 권장).
 5. **변경 미리 보기**: `./scripts/deploy.ps1 -ConfigFile ./config/production.local.json -WhatIf`

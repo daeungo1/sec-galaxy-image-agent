@@ -26,6 +26,9 @@ param appInsightsId string
 param workspaceId string
 param deploymentName string
 param notifyEmail string
+@secure()
+@description('On-call receivers: { emails: [..], sms: [{ countryCode, phoneNumber }], voice: [{ countryCode, phoneNumber }] }.')
+param onCall object
 param includeDrills bool
 param probeEnabled bool
 
@@ -40,7 +43,13 @@ param tags object
 
 resource openers 'Microsoft.Logic/workflows@2019-05-01' existing = [for name in concat(openerNames, extraOpenerNames): { name: name }]
 
-// CUSTOMIZE: people-facing receivers. Add the customer's SMS, voice, ITSM webhook or Teams (through a Logic App) here.
+// The same address in notifyEmail and onCall.emails is sent once.
+var onCallEmails = filter(onCall.?emails ?? [], e => !empty(e) && toLower(e) != toLower(notifyEmail))
+var onCallSms = onCall.?sms ?? []
+var onCallVoice = onCall.?voice ?? []
+
+// CUSTOMIZE: people-facing receivers. Mail, SMS and voice come from onCall in the config file; add an ITSM webhook or
+// Teams (through a Logic App) here.
 resource notify 'Microsoft.Insights/actionGroups@2023-01-01' = {
   name: 'ag-img-notify'
   location: 'global'
@@ -48,7 +57,12 @@ resource notify 'Microsoft.Insights/actionGroups@2023-01-01' = {
   properties: {
     groupShortName: 'imgnotify'
     enabled: true
-    emailReceivers: empty(notifyEmail) ? [] : [{ name: 'on-call', emailAddress: notifyEmail, useCommonAlertSchema: true }]
+    emailReceivers: concat(
+      empty(notifyEmail) ? [] : [{ name: 'on-call', emailAddress: notifyEmail, useCommonAlertSchema: true }],
+      map(range(0, length(onCallEmails)), i => { name: 'on-call-mail-${i + 1}', emailAddress: onCallEmails[i], useCommonAlertSchema: true })
+    )
+    smsReceivers: map(range(0, length(onCallSms)), i => { name: 'on-call-sms-${i + 1}', countryCode: onCallSms[i].countryCode, phoneNumber: onCallSms[i].phoneNumber })
+    voiceReceivers: map(range(0, length(onCallVoice)), i => { name: 'on-call-voice-${i + 1}', countryCode: onCallVoice[i].countryCode, phoneNumber: onCallVoice[i].phoneNumber })
   }
 }
 
