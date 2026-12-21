@@ -1,13 +1,13 @@
 # 배포 가이드
 
-**이 저장소를 처음 받아 고객 Azure에 배포하는 순서입니다.** 준비물 → 설정 파일 → DRY_RUN 배포 → 확인 → 실제 Case 순서로 진행합니다. 구조를 바꾸는 방법은 [Fork 후 Custom 가이드](customization.md)에 있습니다.
+**이 저장소를 처음 받아 고객 Azure에 배포하는 순서입니다.** 준비물 → 설정 파일 → DRY_RUN 배포 → 확인 → 실제 Case 순서로 진행합니다. 구조를 바꾸는 방법은 [Fork 후 Custom 가이드](customization.md)에 있습니다. PoC 전체 순서는 [고객 리소스 구성 가이드 (PoC)](poc-guide.md)에서 시작합니다.
 
 > [!IMPORTANT]
 > 1. **준비물**: 대상 리소스 그룹 Owner 권한, 기존 Foundry 계정 · 모델 배포 정보, Azure CLI · PowerShell 7
-> 2. **설정 파일 3개**: 배포 설정, Support 연락처, Case 보고(선택). 모두 `*.local.json`이라 커밋되지 않음
+> 2. **설정 파일**: 경보 기준 1개(`config/alert-criteria.json`, 커밋) + 환경 값 3개(배포 설정, Support 연락처, Case 보고. `*.local.json`이라 커밋되지 않음)
 >    - 2-1. 담당자 메일 · SMS · 음성은 배포 설정의 `onCall`. 재배포해도 유지됨
-> 3. **Alert rule**: 리전마다 규칙 9개 + 자체 감시. 기본 임계값은 Sample이라 고객 Sev 기준으로 바꿈 ([4장](#4-alert-rule))
->    - 3-1. 규칙마다 Case Opener로 가는지, 담당자에게도 가는지가 정해져 있음
+> 3. **Alert rule**: 리전마다 규칙 9개 + 자체 감시. 기준(Sev 단계, 임계값, 담당자 호출)은 기준 파일 하나에서 바꿈 ([4장](#4-alert-rule), [경보 기준 바꾸기](alert-criteria.md))
+>    - 3-1. 기준 파일이 Alert rule, Case Opener Sev 판정, Agent Skill Sev 표를 함께 정함
 > 4. **연락 대상 3종**: 담당자(경보 알림), Microsoft Support 연락처(Case에 기록), Case 보고 채널 ([5장](#5-연락-대상))
 >    - 4-1. Case 보고 채널은 Slack. 메일 · 웹후크는 보조 채널
 > 5. **SRE Agent 필수**: 지침(`INSTRUCTIONS.md`)과 Skill로 모든 Case Sev를 재검증. 사람이 정한 Sev도 같은 규칙으로 재검증
@@ -58,7 +58,8 @@ Copy-Item notify.example.json notify.local.json   # Case 보고를 쓸 때만
 
 | 파일 | 채울 것 | 설명 |
 |---|---|---|
-| `config/production.local.json` | `regions[].accountId`, `deploymentName`, `existingWorkspaceId`, `onCall`, `thresholdOverrides` | 키 설명은 [config/README.md](../config/README.md) |
+| `config/alert-criteria.json` | 고객 경보 기준: `sev`, `thresholds`, `onCallSignals` 등 (복사하지 않고 직접 고침) | [경보 기준 바꾸기](alert-criteria.md). 고친 뒤 `./scripts/alert-criteria.ps1 -Write` |
+| `config/production.local.json` | `regions[].accountId`, `deploymentName`, `existingWorkspaceId`, `onCall`, `slackChannel` | 키 설명은 [config/README.md](../config/README.md) |
 | `support.local.json` | `serviceId`, `problemClassificationId`, `contact` | 실제 Case 단계에서만 씀. Sev A는 전화번호가 없으면 moderate로 열림 |
 | `notify.local.json` | `slackBotToken`(Case 보고 채널), `emails`, `webhooks`(보조) | Slack은 배포 설정의 `slackChannel`도 필요. 봇을 아직 만들지 않았으면 비워 두고 나중에 넣어 재배포 |
 
@@ -110,6 +111,11 @@ az group create -n <리소스 그룹> -l <리전>
 
 **경보가 울리면 Case Opener가 같은 리전에서 지금 울리는 경보를 모아 Sev를 정합니다.** 서로 다른 신호 2종이 함께 울리면 Sev A입니다. Support 심각도는 Sev A critical, Sev B moderate, Sev C minimal입니다.
 
+아래 값은 모두 [config/alert-criteria.json](../config/alert-criteria.json)의 Sample 기준입니다. 고객 기준으로 바꾸는 방법은 [경보 기준 바꾸기](alert-criteria.md)에 있습니다.
+
+> [!NOTE]
+> 고객 우선순위(P1–P4)와 Azure 심각도의 대응은 고객이 Alert rule과 함께 정합니다. 바꾸는 곳은 [case-ticket.json](../logicapp/case-ticket.json)의 `Create_support_ticket`, `Raise_severity`, `Lower_severity`입니다. Azure 심각도 중 critical 이상은 전화번호가 필수입니다.
+
 | 규칙 (리전마다) | 신호 | 기본 조건 (5분) | 단독 Sev | 담당자 알림 |
 |---|---|---|---|---|
 | `img-probe-<리전>` | 실제 이미지 요청 2회 연속 실패 | 프로브 실패 1회 이상 | C | O |
@@ -122,7 +128,7 @@ az group create -n <리소스 그룹> -l <리전>
 | `img-429-<리전>` | HTTP 429 | `throttled` 5건 초과 | B | O |
 | `img-429crit-<리전>` | HTTP 429 | `throttledCrit` 10건 초과 | A | O |
 
-- 모든 규칙은 Case Opener와 SRE Agent에 전달됩니다. "담당자 알림" O는 `ag-img-notify`에도 갑니다.
+- 모든 규칙은 Case Opener와 SRE Agent에 전달됩니다. "담당자 알림" O는 기준 파일 `onCallSignals`에 있는 규칙이며 `ag-img-notify`에도 갑니다.
 - 5xx와 가용률은 같은 원천이라 2종 결합에서 1종으로 셉니다.
 
 <details>
@@ -150,10 +156,13 @@ az group create -n <리소스 그룹> -l <리전>
 
 | 바꿀 것 | 위치 |
 |---|---|
-| 임계값 | 배포 설정 `thresholdOverrides`, `rateThresholdOverrides` (키는 위 표의 `serverErrors`, `throttled` 등) |
-| 건수 ↔ 비율 | 배포 설정 `useRateAlerts` |
-| 담당자에게 보낼 규칙 | [alerts.bicep](../infra/modules/alerts.bicep)에서 규칙의 `actions`를 `toOpener` ↔ `toBoth`로 |
-| 규칙 추가 · Sev 조합 | [Custom 가이드 4-2](customization.md#4-2-경보-규칙-추가). 신호 맵, Case Opener, Agent Skill을 함께 고침 |
+| 임계값 | 기준 파일 `thresholds`, `rateThresholds` (키는 위 표의 `serverErrors`, `throttled` 등) |
+| 건수 ↔ 비율 | 기준 파일 `useRateAlerts` |
+| Sev 조합 (어떤 그룹이 A · B · C, 2종 결합) | 기준 파일 `sev` |
+| 담당자에게 보낼 규칙 | 기준 파일 `onCallSignals` |
+| 새 규칙 · 평가 창 · 쿼리 | 코드 변경 ([경보 기준 바꾸기 4장](alert-criteria.md#4-코드를-고쳐야-하는-경우)) |
+
+기준 파일을 고친 뒤 `./scripts/alert-criteria.ps1 -Write`로 검사하고 Agent Skill의 Sev 표를 맞춥니다. 배포하면 Alert rule, Case Opener, SRE Agent가 같은 기준으로 바뀝니다.
 
 ## 5. 연락 대상
 

@@ -1,5 +1,5 @@
 {
-  "_readme": "Copy to config/production.local.json (git-ignored) and fill in. Keys are infra/main.bicep parameters. Every threshold here is a SAMPLE: set it from the customer's Sev definitions and traffic baseline.",
+  "_readme": "Copy to config/production.local.json (git-ignored) and fill in. Keys are infra/main.bicep parameters for this environment: regions, deployments, timers, on-call people, Slack channel. Alert criteria (Sev levels, thresholds, which rules page people) are not here: they live in config/alert-criteria.json, which every environment shares.",
   "location": "eastus2",
   "regions": [
     {
@@ -35,24 +35,5 @@
     "voice": []
   },
   "_slack": "Case reports: Slack channel ID here, bot token in notify.local.json (deploy.ps1 -NotifyFile). Empty: no Slack.",
-  "slackChannel": "",
-  "_thresholds": "SAMPLE. Counts are per 5 minutes. For high-traffic deployments turn on useRateAlerts: 5xx and 429 shares with a minimum request count replace the count rules.",
-  "thresholdOverrides": {
-    "serverErrors": 0,
-    "availabilityPercent": 95,
-    "throttled": 5,
-    "throttledCrit": 10,
-    "probeSeconds": 60,
-    "logP95Ms": 10000,
-    "logP95CritMs": 15000,
-    "slowRequests": 2
-  },
-  "useRateAlerts": false,
-  "rateThresholdOverrides": {
-    "minRequests": 20,
-    "errorRatePercent": 5,
-    "throttleRatePercent": 5,
-    "throttleCritRatePercent": 15,
-    "keepCountCrit": true
-  }
+  "slackChannel": ""
 }

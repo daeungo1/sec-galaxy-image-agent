@@ -1,0 +1,37 @@
+{
+  "_readme": "The alert criteria in one place: Sev levels, thresholds and who gets paged. deploy.ps1 reads this file (or -AlertCriteriaFile) for every deployment, and deploy-sre-agent.ps1 writes the same Sev table into the agent skill, so the alert rules, the Case Opener and the SRE Agent always judge by the same criteria. Every value is a SAMPLE: replace it with the customer's criteria. docs/alert-criteria.md explains each key.",
+  "criteriaVersion": "sample-2026-12-21",
+
+  "_sev": "Evidence groups that make each case Sev. Groups: probe, reach (Sev C signals), platform (5xx, availability), latency, quota (429), latencyCrit, quotaCrit (the Sev A limits). Each group in at most one level; a group in no level never opens a case. twoSignalsMakeA: two different groups firing in the same region make Sev A (latencyCrit counts as latency, quotaCrit as quota).",
+  "sev": {
+    "A": ["latencyCrit", "quotaCrit"],
+    "B": ["platform", "latency", "quota"],
+    "C": ["probe", "reach"],
+    "twoSignalsMakeA": true
+  },
+
+  "_thresholds": "Count rules, per 5-minute window. serverErrors: 5xx above this (platform). availabilityPercent: ModelAvailabilityRate below this (platform). throttled / throttledCrit: HTTP 429 above this (quota / quotaCrit). probeSeconds: average probe duration above this (latency). logP95Ms / logP95CritMs: server-side p95 of HTTP 200 above this (latency / latencyCrit), with at least slowRequests requests over the limit.",
+  "thresholds": {
+    "serverErrors": 0,
+    "availabilityPercent": 95,
+    "throttled": 5,
+    "throttledCrit": 10,
+    "probeSeconds": 60,
+    "logP95Ms": 10000,
+    "logP95CritMs": 15000,
+    "slowRequests": 2
+  },
+
+  "_rate": "High-traffic deployments: set useRateAlerts to true. 5xx and 429 shares with a minimum request count then replace the 5xx and 429 count rules. keepCountCrit keeps the 429 Sev A count rule as a fast backstop (metrics arrive before logs).",
+  "useRateAlerts": false,
+  "rateThresholds": {
+    "minRequests": 20,
+    "errorRatePercent": 5,
+    "throttleRatePercent": 5,
+    "throttleCritRatePercent": 15,
+    "keepCountCrit": true
+  },
+
+  "_onCall": "Rule signals that also page the on-call people (Action Group ag-img-notify: mail, SMS, voice from onCall in the deployment config). Every case rule reaches the Case Opener and the SRE Agent anyway. Signals: probe, reach, 5xx, avr, dur, 429, 429crit, latency, latcrit, 5xxrate, 429rate, 429critrate. Self-checks (img-hb-*) always page people.",
+  "onCallSignals": ["probe", "reach", "429", "429crit", "429rate", "429critrate"]
+}

@@ -143,13 +143,25 @@ param includeDrills bool = false
 param extraOpenerNames array = []
 
 // ---------------------------------------------------------------------------------------------------------------
-// CUSTOMIZE: Sev thresholds (SAMPLE values; see README section 3). Prefer thresholdOverrides in the config file.
-// The Sev rule lives in three places that must agree: these thresholds and the signal map below, the Case Opener
-// (logicapp/case-opener.json, Set_sev) and the agent skill (sre-agent/skills/image-incident-triage, section 2).
+// CUSTOMIZE: alert criteria. Set them in config/alert-criteria.json, not here: deploy.ps1 passes that file as
+// sevRules, thresholdOverrides, useRateAlerts, rateThresholdOverrides and onCallSignals, and deploy-sre-agent.ps1
+// writes the same Sev table into the agent skill. The defaults below are the same SAMPLE values.
 //   Sev A: 429 > throttledCrit, or latency p95 > logP95CritMs with slowRequests over it, or two signal types at once
 //   Sev B: 429 > throttled, or latency p95 > logP95Ms with slowRequests over it, or 5xx > serverErrors
 //   Sev C: the probe or the availability test alone
 // ---------------------------------------------------------------------------------------------------------------
+
+@description('''Evidence groups per case Sev (config/alert-criteria.json "sev"): { A: [..], B: [..], C: [..], twoSignalsMakeA }.
+Groups: probe, reach, platform, latency, quota, latencyCrit, quotaCrit.''')
+param sevRules object = {
+  A: ['latencyCrit', 'quotaCrit']
+  B: ['platform', 'latency', 'quota']
+  C: ['probe', 'reach']
+  twoSignalsMakeA: true
+}
+
+@description('Rule signals that also page the on-call people, for example [ \'probe\', \'429\' ] (config/alert-criteria.json "onCallSignals").')
+param onCallSignals array = ['probe', 'reach', '429', '429crit', '429rate', '429critrate']
 
 param thresholds object = {
   serverErrors: 0 // 5xx in 5 minutes above this: platform signal (Sev B alone)
@@ -305,6 +317,7 @@ module openers 'modules/case-opener.bicep' = [for o in options: {
     option: o
     location: location
     signals: signals
+    sevRules: sevRules
     sevAWindowSec: sevAWindowSec[string(o)]
     sevBWindowSec: sevBWindowSec
     dryRun: dryRun && o != liveOption
@@ -339,6 +352,7 @@ module alerts 'modules/alerts.bicep' = {
     onCall: onCall
     includeDrills: includeDrills
     probeEnabled: probeEnabled
+    onCallSignals: onCallSignals
     thresholds: limits
     useRateAlerts: useRateAlerts
     rateThresholds: rateLimits

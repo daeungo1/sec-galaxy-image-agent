@@ -22,6 +22,8 @@ metadata description = 'One response option: the Case Opener decides, the ticket
 param option int
 param location string
 param signals object
+@description('Evidence groups per case Sev: { A, B, C, twoSignalsMakeA } (config/alert-criteria.json).')
+param sevRules object
 param sevAWindowSec int
 param sevBWindowSec int
 @description('true: record the decision only. false: call Azure Support.')
@@ -103,6 +105,7 @@ resource opener 'Microsoft.Logic/workflows@2019-05-01' = {
       alertsScope: { value: '${arm}${substring(subscription().id, 1)}/providers/Microsoft.AlertsManagement/alerts' }
       groupName: { value: resourceGroup().name }
       signals: { value: signals }
+      sevRules: { value: sevRules }
       option: { value: option }
       sevAWindowSec: { value: sevAWindowSec }
       sevBWindowSec: { value: sevBWindowSec }

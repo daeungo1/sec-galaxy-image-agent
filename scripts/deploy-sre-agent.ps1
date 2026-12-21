@@ -20,6 +20,7 @@
 param(
   [string]$ResourceGroup = 'rg-sec-galaxy-image',
   [string]$Location = 'eastus2',
+  [string]$AlertCriteriaFile = '',
   [string]$AgentName = 'sre-galaxy-image',
   [string[]]$AdditionalScopes = @(),
   [string]$WorkspaceScope = ''
@@ -59,7 +60,19 @@ az sre agent update -g $ResourceGroup -n $AgentName `
   --incident-management-configuration '{type:AzMonitor,connection-name:azmonitor}' -o none
 
 # Only read commands: in Review mode anything that needs approval stalls the verdict past the deadline.
-az sre skill create @common --file-path "$root/sre-agent/skills/image-incident-triage/SKILL.md" --tools RunAzCliReadCommands --overwrite true -o none
+# The skill's Sev table is written from the alert criteria file, so the agent judges by the deployed criteria.
+. "$PSScriptRoot/alert-criteria.ps1"
+$criteria = Read-AlertCriteria $AlertCriteriaFile
+# Same folder name as in the repository, in case the skill name is taken from it.
+$skillDir = Join-Path ([System.IO.Path]::GetTempPath()) "galaxy-skill-$PID/image-incident-triage"
+New-Item -ItemType Directory -Force $skillDir | Out-Null
+try {
+  $skill = (Get-Content "$root/sre-agent/skills/image-incident-triage/SKILL.md" -Raw) -replace "`r`n", "`n"
+  Update-SkillCriteria $skill $criteria | Set-Content "$skillDir/SKILL.md" -Encoding utf8NoBOM -NoNewline
+  az sre skill create @common --file-path "$skillDir/SKILL.md" --tools RunAzCliReadCommands --overwrite true -o none
+}
+finally { Remove-Item -Recurse -Force (Split-Path $skillDir) }
+Write-Host "Skill uses alert criteria $($criteria.criteriaVersion)"
 # The subagent's instructions are kept in INSTRUCTIONS.md so they can be read and edited; its leading comment is dropped.
 $subagent = Get-Content "$root/sre-agent/agents/image-incident-commander.json" -Raw | ConvertFrom-Json -AsHashtable
 $subagent.instructions = ((Get-Content "$root/sre-agent/agents/INSTRUCTIONS.md" -Raw) -replace '(?s)^\s*<!--.*?-->\s*', '').Trim()

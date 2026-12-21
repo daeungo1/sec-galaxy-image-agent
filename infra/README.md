@@ -4,7 +4,7 @@
 
 | 파일 | 만드는 것 | 고칠 때 |
 |---|---|---|
-| [main.bicep](main.bicep) | 파라미터, Sev 임계값, 신호 맵, Log Analytics · Application Insights, 모듈 호출 | 임계값 · 리전 · 시간은 설정 파일로. 신호 맵은 규칙을 추가할 때 |
+| [main.bicep](main.bicep) | 파라미터, Sev 임계값, 신호 맵, Log Analytics · Application Insights, 모듈 호출 | 경보 기준(`sevRules`, 임계값, `onCallSignals`)은 `config/alert-criteria.json`으로, 리전 · 시간은 환경 설정 파일로. 신호 맵은 규칙을 추가할 때 |
 | [modules/endpoint.bicep](modules/endpoint.bicep) | 리전 하나: Foundry 계정(랩만), 프로브 Logic App, 가용성 테스트 | 사설 엔드포인트, 테스트 위치 · 주기 |
 | [modules/account-access.bicep](modules/account-access.bicep) | Foundry 계정의 진단 설정, 프로브 권한. 계정이 있는 리소스 그룹에 배포 | 진단 로그 범주 |
 | [modules/alerts.bicep](modules/alerts.bicep) | Action Group 2개, 메트릭 · 로그 · 가용성 경보, 비율 경보(`useRateAlerts`), 자체 감시 규칙 | 규칙 추가 · 변경, 알림 수신자 |
@@ -26,6 +26,6 @@ main.bicep
 
 - **`CUSTOMIZE:` 표시**: 고객이 바꿀 것으로 예상한 지점입니다. `git grep -n "CUSTOMIZE:" infra`
 - **신호 맵**: `main.bicep`의 `kinds`에 없는 규칙은 Case Opener가 무시합니다. 규칙을 추가하면 여기도 넣습니다.
-- **Sev 표**: 임계값을 바꾸는 것은 설정 파일로 충분합니다. Sev 조합을 바꾸면 Case Opener(`Set_sev`)와 Agent Skill도 함께 고칩니다.
+- **Sev 표**: 임계값과 Sev 조합 모두 [config/alert-criteria.json](../config/alert-criteria.json)에서 바꿉니다. 배포하면 Case Opener(`sevRules`)와 Agent Skill Sev 표가 같은 값으로 바뀝니다.
 - **기존 계정**: `regions[].accountId`를 주면 그 계정에는 진단 설정과 프로브 권한만 추가됩니다. 모델 배포는 건드리지 않습니다.
 - 상세 순서는 [Fork 후 Custom 가이드](../docs/customization.md)에 있습니다.

@@ -26,23 +26,36 @@ CORE_SIGNALS = {"probe", "reach", "5xx", "avr", "dur", "latency", "latcrit", "42
 ALLOWED_VERDICTS = ("open", "downgrade_b", "downgrade_c", "no_case", "insufficient_evidence")
 
 
-def classify_sev(evidence: set[str]) -> str:
-    """Exact mirror of logicapp/case-opener.json Set_sev."""
-    if not evidence:
-        return "NONE"
+CRITERIA = json.loads((ROOT / "config/alert-criteria.json").read_text(encoding="utf-8"))
+
+
+def classify_sev(evidence: set[str], rules: dict | None = None) -> str:
+    """Exact mirror of logicapp/case-opener.json Set_sev with the sevRules parameter (config/alert-criteria.json)."""
+    rules = rules or CRITERIA["sev"]
+    a, b, c = set(rules["A"]), set(rules["B"]), set(rules["C"])
     expanded = set(evidence)
     if "latencyCrit" in evidence:
         expanded.add("latency")
     if "quotaCrit" in evidence:
         expanded.add("quota")
-    distinct = expanded & {"probe", "reach", "platform", "latency", "quota"}
-    if "latencyCrit" in evidence or "quotaCrit" in evidence or len(distinct) >= 2:
+    if evidence & a or (rules.get("twoSignalsMakeA") is True and len(expanded & (b | c)) >= 2):
         return "A"
-    if evidence & {"platform", "latency", "latencyCrit", "quota", "quotaCrit"}:
+    if evidence & (b | a):
         return "B"
-    if evidence & {"probe", "reach"}:
+    if evidence & c:
         return "C"
     return "NONE"
+
+
+def bicep_object_default(text: str, name: str) -> dict:
+    """Default value of `param <name> object = { key: value ... }` in main.bicep (scalars only)."""
+    m = re.search(r"param %s object = \{(.*?)\n\}" % name, text, re.S)
+    assert m, name
+    out = {}
+    for key, raw in re.findall(r"^\s*(\w+): ([^/\n]+?)\s*(?://.*)?$", m.group(1), re.M):
+        raw = raw.strip()
+        out[key] = True if raw == "true" else False if raw == "false" else json.loads(raw.replace("'", '"')) if raw.startswith("[") else float(raw) if "." in raw else int(raw)
+    return out
 
 
 def simulate_ticket_ledger(
@@ -126,12 +139,19 @@ class ThreeWayContractTests(unittest.TestCase):
 
     def test_case_opener_handles_all_evidence_groups(self) -> None:
         opener = json.loads((ROOT / "logicapp/case-opener.json").read_text(encoding="utf-8"))
+        # The Case Opener takes its Sev levels from the sevRules parameter (config/alert-criteria.json).
         is_case_expr = opener["actions"]["Is_case_signal"]["expression"]
-        for group in CASE_GROUPS:
-            self.assertIn(f"'{group}'", is_case_expr, f"Is_case_signal missing group '{group}'")
+        self.assertIn("union(parameters('sevRules')['A'], parameters('sevRules')['B'], parameters('sevRules')['C'])", is_case_expr)
         set_sev_expr = opener["actions"]["Is_case_signal"]["actions"]["Correlate"]["actions"]["Set_sev"]["inputs"]["value"]
-        for group in CASE_GROUPS:
-            self.assertIn(f"'{group}'", set_sev_expr, f"Set_sev missing group '{group}'")
+        for key in ("['A']", "['B']", "['C']", "?['twoSignalsMakeA']"):
+            self.assertIn(f"parameters('sevRules'){key}", set_sev_expr)
+        # Every group appears in exactly one level of the sample criteria, and the defaults agree everywhere.
+        levels = [g for lv in ("A", "B", "C") for g in CRITERIA["sev"][lv]]
+        self.assertEqual(sorted(levels), sorted(CASE_GROUPS))
+        self.assertEqual(opener["parameters"]["sevRules"]["defaultValue"], CRITERIA["sev"])
+        main = (ROOT / "infra/main.bicep").read_text(encoding="utf-8")
+        self.assertIn("sevRules: sevRules", main)
+        self.assertIn("sevRules: { value: sevRules }", (ROOT / "infra/modules/case-opener.bicep").read_text(encoding="utf-8"))
 
     def test_baseline_bicep_maps_all_non_platform_groups(self) -> None:
         text = (ROOT / "tests/html-baseline/baseline.bicep").read_text(encoding="utf-8")
@@ -254,6 +274,14 @@ class LogicSimulationTests(unittest.TestCase):
         self.assertEqual(classify_sev({"probe", "reach"}), "A")
         self.assertEqual(classify_sev({"platform", "latency"}), "A")
         self.assertEqual(classify_sev({"quota", "probe"}), "A")
+
+    def test_sev_rules_follow_the_criteria_file(self) -> None:
+        # Moving a group or turning off the two-signal rule changes the Sev without code changes.
+        rules = {"A": ["latencyCrit", "quotaCrit", "quota"], "B": ["platform", "latency"], "C": ["probe"], "twoSignalsMakeA": False}
+        self.assertEqual(classify_sev({"quota"}, rules), "A")
+        self.assertEqual(classify_sev({"platform", "latency"}, rules), "B")
+        self.assertEqual(classify_sev({"reach"}, rules), "NONE")
+        self.assertEqual(classify_sev({"probe"}, rules), "C")
 
     def test_multi_region_simultaneous_incidents_do_not_collide(self) -> None:
         ledger: list[str] = []
@@ -403,6 +431,59 @@ class NotifierTests(unittest.TestCase):
         self.assertIn("-NotifyFile", deploy_ps1)
         gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
         self.assertIn("*.local.*", gitignore)
+
+
+
+class AlertCriteriaTests(unittest.TestCase):
+    """config/alert-criteria.json is the one place for alert criteria; the defaults elsewhere must equal it."""
+
+    def test_bicep_defaults_equal_the_criteria_file(self) -> None:
+        main = (ROOT / "infra/main.bicep").read_text(encoding="utf-8")
+        self.assertEqual(bicep_object_default(main, "thresholds"), CRITERIA["thresholds"])
+        self.assertEqual(bicep_object_default(main, "rateThresholds"), CRITERIA["rateThresholds"])
+        sev = bicep_object_default(main, "sevRules")
+        self.assertEqual(sev, CRITERIA["sev"])
+        m = re.search(r"param onCallSignals array = (\[.*?\])", main)
+        self.assertEqual(json.loads(m.group(1).replace("'", '"')), CRITERIA["onCallSignals"])
+        self.assertIn("param useRateAlerts bool = %s" % str(CRITERIA["useRateAlerts"]).lower(), main)
+        for sig in CRITERIA["onCallSignals"]:
+            self.assertIn(sig, CORE_SIGNALS)
+
+    def test_on_call_routing_comes_from_on_call_signals(self) -> None:
+        alerts = (ROOT / "infra/modules/alerts.bicep").read_text(encoding="utf-8")
+        for sig in ("probe", "5xx", "avr", "dur", "429", "429crit", "reach", "5xxrate", "429rate", "429critrate"):
+            self.assertIn(f"contains(onCallSignals, '{sig}')", alerts, f"rule {sig} not routed by onCallSignals")
+        self.assertIn("contains(onCallSignals, r.signal)", alerts)  # latency, latcrit
+
+    def test_environment_configs_hold_no_alert_criteria(self) -> None:
+        for name in ("config/production.sample.json", "config/lab.json"):
+            cfg = json.loads((ROOT / name).read_text(encoding="utf-8"))
+            for key in ("sevRules", "thresholdOverrides", "useRateAlerts", "rateThresholdOverrides", "onCallSignals"):
+                self.assertNotIn(key, cfg, f"{name} sets {key}; alert criteria belong in config/alert-criteria.json")
+
+    def test_skill_table_is_written_from_the_criteria(self) -> None:
+        skill = (ROOT / "sre-agent/skills/image-incident-triage/SKILL.md").read_text(encoding="utf-8")
+        block = skill.split("<!-- alert-criteria:start -->")[1].split("<!-- alert-criteria:end -->")[0]
+        self.assertIn(CRITERIA["criteriaVersion"], block)
+        t = CRITERIA["thresholds"]
+        for value in (t["throttled"], t["throttledCrit"], t["logP95Ms"], t["logP95CritMs"], t["slowRequests"]):
+            self.assertIn(f" {value} ", block)
+        for group in CASE_GROUPS:
+            self.assertIn(f"`{group}`", block)
+        deploy = (ROOT / "scripts/deploy.ps1").read_text(encoding="utf-8")
+        agent = (ROOT / "scripts/deploy-sre-agent.ps1").read_text(encoding="utf-8")
+        self.assertIn("Read-AlertCriteria", deploy)
+        self.assertIn("Update-SkillCriteria", agent)
+        self.assertIn("alert-criteria.ps1 -Check", (ROOT / ".github/workflows/validate.yml").read_text(encoding="utf-8"))
+
+    def test_criteria_guide_covers_every_key_and_group(self) -> None:
+        guide = (ROOT / "docs/alert-criteria.md").read_text(encoding="utf-8")
+        for key in ("criteriaVersion", "twoSignalsMakeA", "thresholds", "useRateAlerts", "rateThresholds", "onCallSignals"):
+            self.assertIn(key, guide)
+        for key in list(CRITERIA["thresholds"]) + list(CRITERIA["rateThresholds"]):
+            self.assertIn(f"`{key}`", guide) if key in CRITERIA["thresholds"] else self.assertIn(key, guide)
+        for group in CASE_GROUPS:
+            self.assertIn(f"`{group}`", guide)
 
 
 if __name__ == "__main__":

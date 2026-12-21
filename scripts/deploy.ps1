@@ -12,13 +12,17 @@
   -NotifyFile lists emails (Office 365 Outlook connection, authorized once in the portal). DRY_RUN decisions are
   reported too, marked [DRY_RUN], so the team can compare them with real incidents before going live.
 
-  Settings come from three places, later ones winning:
-    defaults in infra/main.bicep  <  -ConfigFile (JSON, keys are main.bicep parameter names)  <  parameters given here
-  Keep customer-specific values (regions with existing account IDs, thresholds, timers) in a config file:
-  config/production.sample.json is the template, config/lab.json the lab used for the tests.
+  Settings come from four places, later ones winning:
+    defaults in infra/main.bicep  <  -AlertCriteriaFile  <  -ConfigFile (keys are main.bicep parameter names)
+    <  parameters given here
+  Alert criteria (Sev levels, thresholds, on-call signals) live in config/alert-criteria.json; the agent skill gets
+  the same Sev table. Environment values (regions with existing account IDs, timers, on-call people, Slack channel)
+  live in the config file: config/production.sample.json is the template, config/lab.json the lab.
 
+.PARAMETER AlertCriteriaFile
+  Alert criteria: sev, thresholds, useRateAlerts, rateThresholds, onCallSignals. Default config/alert-criteria.json.
 .PARAMETER ConfigFile
-  JSON object whose keys are main.bicep parameters, for example regions, thresholdOverrides, sevBWindowSec.
+  JSON object whose keys are main.bicep parameters, for example regions, onCall, slackChannel, sevBWindowSec.
 .PARAMETER Options
   Response options to deploy. 1 was chosen; deploy only 1 in production.
 .PARAMETER LiveOption
@@ -35,7 +39,7 @@
   Minutes in which another signal of the same incident joins the open case and the agent verdict can adjust it.
   Production 60; keep it above the Sev B window.
 .PARAMETER Thresholds
-  Overrides of the Sev thresholds, for example @{ throttled = 20; throttledCrit = 50 }.
+  One-off overrides of the criteria file thresholds, for example @{ throttled = 20; throttledCrit = 50 }.
 .PARAMETER Capacity
   Lab: capacity of created deployments per region, for example @{ us = 2 }.
 .PARAMETER IncludeDrills
@@ -45,11 +49,11 @@
 
 .EXAMPLE
   # Production, DRY_RUN first: decisions are recorded in the Ticket run history, no case is opened
-  ./scripts/deploy.ps1 -ConfigFile ./config/production.local.json -NotifyEmail oncall@example.com
+  ./scripts/deploy.ps1 -ConfigFile ./config/production.local.json -NotifyFile ./notify.local.json
 
 .EXAMPLE
   # Production, live
-  ./scripts/deploy.ps1 -ConfigFile ./config/production.local.json -LiveOption 1 -SupportFile ./support.local.json -NotifyEmail oncall@example.com
+  ./scripts/deploy.ps1 -ConfigFile ./config/production.local.json -NotifyFile ./notify.local.json -LiveOption 1 -SupportFile ./support.local.json
 
 .EXAMPLE
   # Lab, as used for the 2026-12-14 tests (real cases marked [TEST])
@@ -60,6 +64,7 @@ param(
   [string]$ResourceGroup = 'rg-sec-galaxy-image',
   [string]$Location = 'eastus2',
   [string]$ConfigFile = '',
+  [string]$AlertCriteriaFile = '',
   [ValidateSet(1, 2, 3)][int[]]$Options = @(1),
   [string]$ModelName = 'gpt-image-2.5-flare',
   [string]$ModelVersion = '2026-09-08',
@@ -116,16 +121,30 @@ $fromScript = [ordered]@{
   sevBWindowSec      = @{ from = 'SevBWindowSec'; value = $SevBWindowSec }
   dedupeMinutes      = @{ from = 'DedupeMinutes'; value = $DedupeMinutes }
   capacityByRegion   = @{ from = 'Capacity'; value = $Capacity }
-  thresholdOverrides = @{ from = 'Thresholds'; value = $Thresholds }
   extraOpenerNames   = @{ from = 'IncludeBaseline'; value = @($IncludeBaseline ? 'la-img-html-baseline' : @()) }
 }
 $config = $ConfigFile ? (Get-Content $ConfigFile -Raw | ConvertFrom-Json -AsHashtable) : @{}
 $values = @{}
 foreach ($name in $fromScript.Keys) { $values[$name] = $fromScript[$name].value }
+
+# Alert criteria: one file for the alert rules, the Case Opener Sev rule and the agent skill.
+. "$PSScriptRoot/alert-criteria.ps1"
+$criteriaPath = $AlertCriteriaFile ? (Resolve-Path $AlertCriteriaFile).Path : "$root/config/alert-criteria.json"
+$criteria = Read-AlertCriteria $criteriaPath
+$fromCriteria = [ordered]@{ sevRules = 'sev'; thresholdOverrides = 'thresholds'; useRateAlerts = 'useRateAlerts'; rateThresholdOverrides = 'rateThresholds'; onCallSignals = 'onCallSignals' }
+foreach ($name in $fromCriteria.Keys) { if ($criteria.ContainsKey($fromCriteria[$name])) { $values[$name] = $criteria[$fromCriteria[$name]] } }
+Write-Host "Alert criteria $($criteria.criteriaVersion) from $criteriaPath"
+
 foreach ($name in $config.Keys) {
   if ($name.StartsWith('_')) { continue } # comments in the config file
+  if ($fromCriteria.Contains($name)) { Write-Warning "$ConfigFile sets $name, which overrides the alert criteria file. Keep alert criteria in one place." }
   $entry = $fromScript[$name]
   if (-not $entry -or -not $PSBoundParameters.ContainsKey($entry.from)) { $values[$name] = $config[$name] }
+}
+if ($Thresholds.Count) { # one-off overrides on the command line, on top of the criteria
+  $merged = @{} + ($values.thresholdOverrides ?? @{})
+  foreach ($k in $Thresholds.Keys) { $merged[$k] = $Thresholds[$k] }
+  $values.thresholdOverrides = $merged
 }
 # Set here only: the live switch, the secret contact and the Action Group ranges.
 $values.dryRun = $true
@@ -157,7 +176,7 @@ if (-not $WhatIf) {
     # The agent must read the customer's Foundry accounts and workspace, wherever they live.
     $accountScopes = @($values.regions | Where-Object { $_.accountId } | ForEach-Object { [string]$_.accountId })
     $workspaceScope = [string]($values.existingWorkspaceId ?? '')
-    & "$PSScriptRoot/deploy-sre-agent.ps1" -ResourceGroup $ResourceGroup -Location $values.location -AgentName $SreAgentName -AdditionalScopes $accountScopes -WorkspaceScope $workspaceScope
+    & "$PSScriptRoot/deploy-sre-agent.ps1" -ResourceGroup $ResourceGroup -Location $values.location -AgentName $SreAgentName -AdditionalScopes $accountScopes -WorkspaceScope $workspaceScope -AlertCriteriaFile $criteriaPath
   }
 }
 

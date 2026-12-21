@@ -2,8 +2,10 @@
 
 | 파일 | 내용 |
 |---|---|
+| [poc-guide.md](poc-guide.md) | 고객 리소스 구성 가이드 (PoC): 기준 정리부터 DRY_RUN 배포, 훈련 경보 검증, 실제 Case 전환까지. 다른 가이드로 이어지는 시작 문서 |
 | [deployment-guide.md](deployment-guide.md) | 배포 가이드: 준비물, 만들어지는 리소스, 배포 순서, Alert rule 목록, 연락 대상, 문제 해결 |
 | [customization.md](customization.md) | Fork 후 Custom 가이드: 무엇을 어디서 바꾸는지, 함께 바꿔야 하는 곳 |
+| [alert-criteria.md](alert-criteria.md) | 경보 기준 바꾸기: `config/alert-criteria.json` 키, 자동으로 맞춰지는 곳, 코드를 고쳐야 하는 경우 |
 | [validation.md](validation.md) | 시험 기록: 2026-12-21 리전별 장부 · 보고 · 실제 경보 메일, 12-14 Sev A~C 즉시 Open, 12-13 이전 구조, 12-10~11 1~3안 비교 |
 | [architecture.svg](architecture.svg) | 전체 아키텍처 (README 1장) |
 | [options-flow.svg](options-flow.svg), [options-timeline.svg](options-timeline.svg) | 1~3안 흐름과 시간 비교 (README 2장) |

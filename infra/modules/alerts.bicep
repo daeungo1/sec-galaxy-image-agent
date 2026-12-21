@@ -6,8 +6,8 @@
 //
 // Where alerts go
 //   toOpener  Case Opener only (the case path)
-//   toBoth    Case Opener and on-call e-mail (signals people should see at once)
-//   toPeople  on-call e-mail only (heartbeats and self-checks; never a case)
+//   toBoth    Case Opener and on-call people (signals listed in onCallSignals, from config/alert-criteria.json)
+//   toPeople  on-call people only (heartbeats and self-checks; never a case)
 // Alert severity (0 or 1) selects the SRE Agent response plan (Sev0, Sev1); the case Sev A/B/C comes from the Case Opener.
 // Every rule is stateful (autoMitigate): it fires once, then resolves when the condition clears.
 metadata description = 'Action groups and alert rules. Rule names are the contract with Case Opener and the SRE response plans.'
@@ -31,6 +31,8 @@ param notifyEmail string
 param onCall object
 param includeDrills bool
 param probeEnabled bool
+@description('Rule signals that also page the on-call people (config/alert-criteria.json onCallSignals), for example 429 or latcrit.')
+param onCallSignals array
 
 @description('Thresholds from main.bicep (SAMPLE values).')
 param thresholds object
@@ -98,32 +100,32 @@ var workflow = 'Microsoft.Logic/workflows'
 var perRegion = flatten(map(range(0, length(regionKeys)), i => [
   {
     name: 'img-probe-${regionKeys[i]}', severity: 0, scope: probeIds[i], namespace: workflow, metric: 'RunsFailed', agg: 'Total', op: 'GreaterThan', threshold: 0
-    window: 'PT5M', every: 'PT1M', dimensions: [], actions: toBoth, enabled: true
+    window: 'PT5M', every: 'PT1M', dimensions: [], actions: (contains(onCallSignals, 'probe') ? toBoth : toOpener), enabled: true
     description: 'Authenticated image request failed twice in a row from another region.'
   }
   {
     name: 'img-5xx-${regionKeys[i]}', severity: 1, scope: accountIds[i], namespace: account, metric: 'ModelRequests', agg: 'Total', op: 'GreaterThan', threshold: thresholds.serverErrors
-    window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['500', '502', '503', '504'] }], actions: toOpener, enabled: !useRateAlerts
+    window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['500', '502', '503', '504'] }], actions: (contains(onCallSignals, '5xx') ? toBoth : toOpener), enabled: !useRateAlerts
     description: 'Foundry returned HTTP 5xx. One is enough for Sev B.'
   }
   {
     name: 'img-avr-${regionKeys[i]}', severity: 1, scope: accountIds[i], namespace: account, metric: 'ModelAvailabilityRate', agg: 'Average', op: 'LessThan', threshold: thresholds.availabilityPercent
-    window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter], actions: toOpener, enabled: true
+    window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter], actions: (contains(onCallSignals, 'avr') ? toBoth : toOpener), enabled: true
     description: 'Foundry ModelAvailabilityRate dropped. Same source as img-5xx, so both count as one evidence group.'
   }
   {
     name: 'img-dur-${regionKeys[i]}', severity: 1, scope: probeIds[i], namespace: workflow, metric: 'RunSuccessLatency', agg: 'Average', op: 'GreaterThan', threshold: thresholds.probeSeconds
-    window: 'PT15M', every: 'PT5M', dimensions: [], actions: toOpener, enabled: true
+    window: 'PT15M', every: 'PT5M', dimensions: [], actions: (contains(onCallSignals, 'dur') ? toBoth : toOpener), enabled: true
     description: 'End-to-end image request latency above the limit.'
   }
   {
     name: 'img-429-${regionKeys[i]}', severity: 1, scope: accountIds[i], namespace: account, metric: 'ModelRequests', agg: 'Total', op: 'GreaterThan', threshold: thresholds.throttled
-    window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['429'] }], actions: toBoth, enabled: !useRateAlerts
+    window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['429'] }], actions: (contains(onCallSignals, '429') ? toBoth : toOpener), enabled: !useRateAlerts
     description: 'HTTP 429 above the Sev B limit in 5 minutes. Alone it is Sev B; with latency or an availability signal it is Sev A.'
   }
   {
     name: 'img-429crit-${regionKeys[i]}', severity: 0, scope: accountIds[i], namespace: account, metric: 'ModelRequests', agg: 'Total', op: 'GreaterThan', threshold: thresholds.throttledCrit
-    window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['429'] }], actions: toBoth, enabled: !useRateAlerts || (rateThresholds.?keepCountCrit ?? true)
+    window: 'PT5M', every: 'PT1M', dimensions: [deploymentFilter, { name: 'StatusCode', operator: 'Include', values: ['429'] }], actions: (contains(onCallSignals, '429crit') ? toBoth : toOpener), enabled: !useRateAlerts || (rateThresholds.?keepCountCrit ?? true)
     // With rate rules on, this count rule stays as a fast backstop (metrics arrive before logs): set throttledCrit high.
     description: 'HTTP 429 above the Sev A limit in 5 minutes. Sev A on its own.'
   }
@@ -236,7 +238,7 @@ resource reachRules 'Microsoft.Insights/metricAlerts@2018-03-01' = [for (key, i)
       componentId: appInsightsId
       failedLocationCount: 2 // CUSTOMIZE: locations that must fail together (of the five in endpoint.bicep)
     }
-    actions: toBoth
+    actions: contains(onCallSignals, 'reach') ? toBoth : toOpener
   }
 }]
 
@@ -247,11 +249,11 @@ resource reachRules 'Microsoft.Insights/metricAlerts@2018-03-01' = [for (key, i)
 var logDeployment = 'tostring(parse_json(properties_s).modelDeploymentName) == "${deploymentName}"'
 var logRules = flatten(map(range(0, length(regionKeys)), i => [
   {
-    name: 'img-latency-${regionKeys[i]}', severity: 1, limitMs: thresholds.logP95Ms, account: accountIds[i]
+    name: 'img-latency-${regionKeys[i]}', severity: 1, limitMs: thresholds.logP95Ms, account: accountIds[i], signal: 'latency'
     description: 'Foundry server-side p95 latency above the Sev B limit with at least two requests over it in 5 minutes, from diagnostic logs. One slow request at low traffic is not enough. Alone it is Sev B; with 429 or an availability signal it is Sev A.'
   }
   {
-    name: 'img-latcrit-${regionKeys[i]}', severity: 0, limitMs: thresholds.logP95CritMs, account: accountIds[i]
+    name: 'img-latcrit-${regionKeys[i]}', severity: 0, limitMs: thresholds.logP95CritMs, account: accountIds[i], signal: 'latcrit'
     description: 'Foundry server-side p95 latency above the Sev A limit with at least two requests over it in 5 minutes. Sev A on its own.'
   }
 ]))
@@ -280,7 +282,7 @@ resource latencyRules 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [for
         failingPeriods: { numberOfEvaluationPeriods: 1, minFailingPeriodsToAlert: 1 }
       }]
     }
-    actions: { actionGroups: [opener.id] }
+    actions: { actionGroups: contains(onCallSignals, r.signal) ? [notify.id, opener.id] : [opener.id] }
   }
 }]
 
@@ -295,17 +297,17 @@ resource latencyRules 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = [for
 var rateBase = 'AzureDiagnostics | where Category == "RequestResponse" and ${logDeployment}'
 var rateRules = flatten(map(range(0, length(regionKeys)), i => [
   {
-    name: 'img-5xxrate-${regionKeys[i]}', severity: 1, actionGroups: [opener.id]
+    name: 'img-5xxrate-${regionKeys[i]}', severity: 1, actionGroups: contains(onCallSignals, '5xxrate') ? [notify.id, opener.id] : [opener.id]
     description: 'Foundry HTTP 5xx above ${rateThresholds.errorRatePercent}% of at least ${rateThresholds.minRequests} requests in 5 minutes, from diagnostic logs. Sev B alone.'
     query: '${rateBase} and _ResourceId =~ "${accountIds[i]}" | summarize total = count(), bad = countif(toint(ResultSignature) between (500 .. 599)) | where total >= ${rateThresholds.minRequests} and 100.0 * bad / total > ${rateThresholds.errorRatePercent}'
   }
   {
-    name: 'img-429rate-${regionKeys[i]}', severity: 1, actionGroups: [notify.id, opener.id]
+    name: 'img-429rate-${regionKeys[i]}', severity: 1, actionGroups: contains(onCallSignals, '429rate') ? [notify.id, opener.id] : [opener.id]
     description: 'Foundry HTTP 429 above ${rateThresholds.throttleRatePercent}% of at least ${rateThresholds.minRequests} requests in 5 minutes. Sev B alone; with latency or an availability signal Sev A.'
     query: '${rateBase} and _ResourceId =~ "${accountIds[i]}" | summarize total = count(), bad = countif(ResultSignature == "429") | where total >= ${rateThresholds.minRequests} and 100.0 * bad / total > ${rateThresholds.throttleRatePercent}'
   }
   {
-    name: 'img-429critrate-${regionKeys[i]}', severity: 0, actionGroups: [notify.id, opener.id]
+    name: 'img-429critrate-${regionKeys[i]}', severity: 0, actionGroups: contains(onCallSignals, '429critrate') ? [notify.id, opener.id] : [opener.id]
     description: 'Foundry HTTP 429 above ${rateThresholds.throttleCritRatePercent}% of at least ${rateThresholds.minRequests} requests in 5 minutes. Sev A on its own.'
     query: '${rateBase} and _ResourceId =~ "${accountIds[i]}" | summarize total = count(), bad = countif(ResultSignature == "429") | where total >= ${rateThresholds.minRequests} and 100.0 * bad / total > ${rateThresholds.throttleCritRatePercent}'
   }

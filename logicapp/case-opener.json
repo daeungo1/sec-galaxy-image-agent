@@ -6,6 +6,7 @@
     "alertsScope": { "type": "String", "metadata": { "description": "Alerts Management API URL of the subscription, used to list the alerts firing now." } },
     "groupName": { "type": "String", "metadata": { "description": "Resource group whose alerts are correlated (the one this stack is deployed to)." } },
     "signals": { "type": "Object", "metadata": { "description": "Signal map from main.bicep: alert rule name -> { region, group, resourceId }. A rule missing from it is ignored." } },
+    "sevRules": { "type": "Object", "defaultValue": { "A": ["latencyCrit", "quotaCrit"], "B": ["platform", "latency", "quota"], "C": ["probe", "reach"], "twoSignalsMakeA": true }, "metadata": { "description": "Evidence groups per case Sev from config/alert-criteria.json: A, B and C list groups; twoSignalsMakeA makes two different groups Sev A (latencyCrit counts as latency, quotaCrit as quota)." } },
     "option": { "type": "Int", "allowedValues": [1, 2, 3], "metadata": { "description": "Response option: 1 opens every Sev at once and applies the agent verdict afterwards; 2 and 3 wait for the agent first." } },
     "sevAWindowSec": { "type": "Int", "metadata": { "description": "Seconds from the alert firing until the wait for the agent verdict ends on Sev A." } },
     "sevBWindowSec": { "type": "Int", "metadata": { "description": "Seconds from the alert firing until the wait for the agent verdict ends on Sev B and C." } },
@@ -52,8 +53,8 @@
     },
     "Is_case_signal": {
       "type": "If",
-      "description": "Fired alerts of a case group take the case path. Everything else, including resolved alerts, goes to the else branch.",
-      "expression": "@and(equals(outputs('Essentials')?['monitorCondition'], 'Fired'), contains(createArray('probe', 'reach', 'platform', 'latency', 'latencyCrit', 'quota', 'quotaCrit'), coalesce(outputs('Signal')?['group'], '')))",
+      "description": "Fired alerts of a group that has a Sev in sevRules take the case path. Everything else, including resolved alerts, goes to the else branch.",
+      "expression": "@and(equals(outputs('Essentials')?['monitorCondition'], 'Fired'), contains(union(parameters('sevRules')['A'], parameters('sevRules')['B'], parameters('sevRules')['C']), coalesce(outputs('Signal')?['group'], '')))",
       "actions": {
         "Correlate_until": { "type": "Compose", "description": "End of the correlation loop: now + correlateSec.", "inputs": "@addSeconds(utcNow(), parameters('correlateSec'))", "runAfter": {} },
         "Correlate": {
@@ -111,10 +112,10 @@
               "type": "SetVariable",
               "inputs": {
                 "name": "sev",
-                "value": "@{if(or(contains(outputs('Evidence'), 'latencyCrit'), contains(outputs('Evidence'), 'quotaCrit'), greaterOrEquals(length(intersection(union(outputs('Evidence'), if(contains(outputs('Evidence'), 'latencyCrit'), createArray('latency'), json('[]')), if(contains(outputs('Evidence'), 'quotaCrit'), createArray('quota'), json('[]'))), createArray('probe', 'reach', 'platform', 'latency', 'quota'))), 2)), 'A', if(greaterOrEquals(length(intersection(outputs('Evidence'), createArray('platform', 'latency', 'latencyCrit', 'quota', 'quotaCrit'))), 1), 'B', if(greaterOrEquals(length(intersection(outputs('Evidence'), createArray('probe', 'reach'))), 1), 'C', 'NONE')))}"
+                "value": "@{if(or(greater(length(intersection(outputs('Evidence'), parameters('sevRules')['A'])), 0), and(equals(parameters('sevRules')?['twoSignalsMakeA'], true), greaterOrEquals(length(intersection(union(outputs('Evidence'), if(contains(outputs('Evidence'), 'latencyCrit'), createArray('latency'), json('[]')), if(contains(outputs('Evidence'), 'quotaCrit'), createArray('quota'), json('[]'))), union(parameters('sevRules')['B'], parameters('sevRules')['C']))), 2))), 'A', if(greater(length(intersection(outputs('Evidence'), union(parameters('sevRules')['B'], parameters('sevRules')['A']))), 0), 'B', if(greater(length(intersection(outputs('Evidence'), parameters('sevRules')['C'])), 0), 'C', 'NONE')))}"
               },
               "runAfter": { "Evidence": ["Succeeded"], "Set_guids": ["Succeeded"] },
-              "description": "Sev A: a Sev A limit (latencyCrit, quotaCrit), or two different signals among probe, reach, platform, latency and 429. Sev B: platform, latency or 429 alone. Sev C: probe or reach alone. The SRE Agent skill carries the same table; change both together."
+              "description": "Sev from parameter sevRules (config/alert-criteria.json): Sev A for a group in A, or two different groups among B and C when twoSignalsMakeA (latencyCrit counts as latency, quotaCrit as quota); Sev B for a group in B or A; Sev C for a group in C. deploy-sre-agent.ps1 writes the same table into the agent skill."
             },
             "Not_yet_A": {
               "type": "If",

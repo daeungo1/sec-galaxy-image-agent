@@ -32,3 +32,6 @@ jobs:
             [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errors) | Out-Null
             if ($errors) { $errors; exit 1 }
           }
+      - name: Alert criteria and agent skill in step
+        shell: pwsh
+        run: ./scripts/alert-criteria.ps1 -Check

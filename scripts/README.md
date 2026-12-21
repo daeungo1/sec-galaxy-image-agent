@@ -5,19 +5,23 @@
 | 파일 | 하는 일 |
 |---|---|
 | [deploy.ps1](deploy.ps1) | ① SRE Agent 생성 · 갱신(`deploy-sre-agent.ps1` 호출) ② `infra/main.bicep` 배포 ③ `-LiveOption`이면 Ticket 워크플로에 구독 범위 Support 권한 부여 |
-| [deploy-sre-agent.ps1](deploy-sre-agent.ps1) | Agent(Review 모드, 읽기 전용), Skill, 하위 Agent, 대응 계획(`img-` 경보만), 고객 Foundry 계정 · 작업 영역 읽기 권한 |
+| [deploy-sre-agent.ps1](deploy-sre-agent.ps1) | Agent(Review 모드, 읽기 전용), Skill(Sev 표는 경보 기준 파일에서), 하위 Agent(지침은 `INSTRUCTIONS.md`), 대응 계획(`img-` 경보만), 고객 Foundry 계정 · 작업 영역 읽기 권한 |
+| [alert-criteria.ps1](alert-criteria.ps1) | `config/alert-criteria.json` 검사, `-Write`로 저장소의 SKILL.md Sev 표 갱신, `-Check`로 어긋남 확인(CI). 두 배포 스크립트가 함께 씀 |
 
 ## 설정 우선순위
 
 ```text
-infra/main.bicep 기본값  <  -ConfigFile (JSON, 키 = main.bicep 파라미터 이름)  <  명령줄 파라미터
+infra/main.bicep 기본값  <  -AlertCriteriaFile (기본 config/alert-criteria.json)  <  -ConfigFile  <  명령줄 파라미터
 ```
 
-고객 환경 값은 `config/<이름>.local.json`에 두고 `-ConfigFile`로 넘깁니다. 명령줄은 실행마다 바뀌는 값(`-LiveOption`, `-WhatIf`)에 씁니다.
+경보 기준은 `config/alert-criteria.json`에 둡니다([경보 기준 바꾸기](../docs/alert-criteria.md)). 고객 환경 값은 `config/<이름>.local.json`에 두고 `-ConfigFile`로 넘깁니다. 명령줄은 실행마다 바뀌는 값(`-LiveOption`, `-WhatIf`)에 씁니다.
 
 ## 자주 쓰는 실행
 
 ```powershell
+# 경보 기준 검사, SKILL.md Sev 표 갱신
+./scripts/alert-criteria.ps1 -Write
+
 # 변경 미리 보기
 ./scripts/deploy.ps1 -ConfigFile ./config/production.local.json -WhatIf
 

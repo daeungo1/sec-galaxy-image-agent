@@ -5,7 +5,7 @@ description: Use for Azure Monitor alerts whose rule name starts with "img-" on 
 
 # Galaxy Image incident verification
 
-<!-- CUSTOMIZE: reference skill. The Sev table in section 2 must match the Case Opener rule (logicapp/case-opener.json, Set_sev) and the thresholds in infra/main.bicep. When the customer changes Sev criteria or alert rules, change this table in the same change. For production, add the customer's own checks, and keep: read-only commands, no Log Analytics queries in Review mode, and the verdict line defined in the agent instructions. -->
+<!-- CUSTOMIZE: reference skill. The Sev table in section 2 is written from config/alert-criteria.json (scripts/alert-criteria.ps1 -Write, and again at every deploy-sre-agent.ps1 run), the same file the alert rules and the Case Opener use. Change the criteria there, not in the table. A new alert rule also needs a row in section 1. For production, add the customer's own checks, and keep: read-only commands, no Log Analytics queries in Review mode, and the verdict line defined in the agent instructions. -->
 
 Goal: a verdict within two minutes. Speed over completeness. Read-only commands only.
 
@@ -28,24 +28,29 @@ Rule names are `img-<signal>-<region>`, where region is `us` or `eu`.
 | `reach` | reach | Availability test `img-reach-<region>`: anonymous POST, HTTP 401 means healthy |
 | `5xx`, `avr` | platform | Foundry metrics `ModelRequests` and `ModelAvailabilityRate`. Same source, so they count once |
 | `dur`, `latency` | latency | Probe duration, Foundry diagnostic logs (p95 above the Sev B limit, at least two requests over it) |
-| `latcrit` | latency, Sev A limit | Foundry diagnostic logs (p95 above the Sev A limit, at least two requests over it) |
+| `latcrit` | latencyCrit (also counts as latency) | Foundry diagnostic logs (p95 above the Sev A limit, at least two requests over it) |
 | `429` | quota | Foundry `ModelRequests` with `StatusCode` 429 above the Sev B limit in 5 minutes |
-| `429crit` | quota, Sev A limit | Same metric above the Sev A limit |
+| `429crit` | quotaCrit (also counts as quota) | Same metric above the Sev A limit |
 | `5xxrate` | platform | Diagnostic logs: 5xx share of all requests above the limit, with a minimum request count (rate rules, `useRateAlerts`) |
 | `429rate` | quota | Diagnostic logs: 429 share above the Sev B limit, with a minimum request count |
-| `429critrate` | quota, Sev A limit | Diagnostic logs: 429 share above the Sev A limit, with a minimum request count |
+| `429critrate` | quotaCrit (also counts as quota) | Diagnostic logs: 429 share above the Sev A limit, with a minimum request count |
 
-## 2. Sev table (same rule as the Case Opener)
+## 2. Sev table (same rule as the Case Opener, from config/alert-criteria.json)
 
 The `[Sev0]` or `[Sev1]` in the incident title is the Azure Monitor alert severity, not the case Sev. Work out the rule Sev yourself: count the evidence groups of every alert still firing in the same region, however long ago it started, and apply this table. That result is the Sev the case was opened with.
 
-| Sev | Condition | Case |
-|---|---|---|
-| A | `latcrit`, `429crit` or `429critrate`, or two or more different groups among probe, reach, platform, latency, quota (`latcrit` counts as latency, `429crit` and `429critrate` as quota) | critical |
-| B | exactly one of platform, latency, quota | moderate |
-| C | probe or reach alone | minimal |
+<!-- alert-criteria:start -->
+<!-- Written by scripts/alert-criteria.ps1 from config/alert-criteria.json (criteria sample-2026-12-21). Edit that file, not this block. -->
 
-The limits behind the rules (sample values, see `infra/main.bicep`): Sev B 429 > 5 and Sev A 429 > 10 in 5 minutes; Sev B p95 > 10 s and Sev A p95 > 15 s with at least two requests over the limit; any 5xx or availability below 95%. With rate rules (`*rate` names): 5xx share > 5%, 429 share > 5% (Sev B) and > 15% (Sev A), each with at least 20 requests in 5 minutes. The rule description states the exact limit.
+| Sev | Evidence groups (section 1) | Case |
+|---|---|---|
+| A | `latencyCrit`, `quotaCrit`, or two or more different groups among `platform`, `latency`, `quota`, `probe`, `reach` (`latencyCrit` counts as latency, `quotaCrit` as quota) | critical |
+| B | `platform`, `latency`, `quota` | moderate |
+| C | `probe`, `reach` | minimal |
+
+Limits behind the rules, per 5 minutes: 429 above 5 (quota) and above 10 (quotaCrit); server-side p95 of HTTP 200 above 10000 ms (latency) and above 15000 ms (latencyCrit), each with at least 2 requests over the limit; 5xx above 0 or availability below 95% (platform); average probe duration above 60 s (latency).
+With rate rules (`*rate` names, `useRateAlerts` false): 5xx share above 5% (platform), 429 share above 5% (quota) and above 15% (quotaCrit), each with at least 20 requests. The rule description states the exact limit.
+<!-- alert-criteria:end -->
 
 ## 2.5 Which evidence counts
 
