@@ -25,7 +25,7 @@
 
 | 단계 | 시각 (UTC) | 결과 |
 |---|---|---|
-| 경보 | 05:18:21 (첫 요청 3분 33초 뒤) | `img-429-us` 발생. `ag-img-notify`(담당자 메일)와 `ag-img-opener` 동시 실행 |
+| 경보 | 05:18:21 (첫 요청 3분 33초 뒤) | `img-429-us` 발생. `ag-img-notify`(담당자 메일)와 `ag-img-opener` 동시 실행. 담당자 메일 수신 확인 |
 | Case Opener → Ticket | +15초 | Sev B(quota)로 판정, DRY_RUN이라 Case 기록만 (`opened`) |
 | Notifier | +17초 | 채널에 첫 보고 |
 | SRE Agent | +107초 | `open` 권고(규칙 Sev 유지) → Ticket `duplicate`(설계대로 중복 중단) → Notifier가 같은 스레드에 확인 보고 |
