@@ -21,6 +21,16 @@
 | 메일 발송 방식 | Azure Communication Services Email은 2026-10-23 이후 만든 리소스에서 쓸 수 없어(서비스 종료 예정) Outlook 커넥터로 결정 |
 | 아직 확인 안 함 | 실제 수신, 제목 · 중요도 · 본문 서식 (연결 승인 필요) |
 
+**실제 경보 시험 (2026-12-21 05:14Z, DRY_RUN)**: `gpt-image-2.5-flare` us에 요청을 하나씩 보내 429를 정확히 7건 만들었습니다(`tests/drill.py until429 us 7`).
+
+| 단계 | 시각 (UTC) | 결과 |
+|---|---|---|
+| 경보 | 05:18:21 (첫 요청 3분 33초 뒤) | `img-429-us` 발생. `ag-img-notify`(담당자 메일)와 `ag-img-opener` 동시 실행 |
+| Case Opener → Ticket | +15초 | Sev B(quota)로 판정, DRY_RUN이라 Case 기록만 (`opened`) |
+| Notifier | +17초 | 채널에 첫 보고 |
+| SRE Agent | +107초 | `open` 권고(규칙 Sev 유지) → Ticket `duplicate`(설계대로 중복 중단) → Notifier가 같은 스레드에 확인 보고 |
+| 자체 감시 | 05:21:20 | 일부러 넣은 잘못된 웹후크 실패로 `img-hb-la-img-notify` 발생 (담당자 메일) |
+
 ## Slack 보고 · 리전별 장부 랩 시험 (2026-12-21, DRY_RUN)
 
 **경보 · 트래픽 없이 Ticket을 직접 호출해 9단계를 시험했고, 장부 결과 9/9, Slack 스레드 6/6이 기대와 같았습니다.** Slack은 랩 대역([tests/lab-harness](../tests/lab-harness/))으로 대신했고, 웹후크 하나는 일부러 실패시켰습니다.
