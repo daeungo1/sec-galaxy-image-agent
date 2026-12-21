@@ -34,6 +34,8 @@ var useExisting = !empty(existingAccountId)
 var name = useExisting ? last(split(existingAccountId, '/')) : accountName
 var accountId = useExisting ? existingAccountId : account.id
 var host = useExisting && !empty(existingSubdomain) ? existingSubdomain : name
+// CUSTOMIZE: endpoint host. With a private endpoint the public availability test (reach) cannot reach the account:
+// switch it off or point it at a public health URL, and keep the probe, which runs inside Azure.
 var endpoint = 'https://${host}.openai.azure.com/'
 
 // Lab only: a new account with keys off (callers and the probe use Entra ID) and the image model.
@@ -102,9 +104,10 @@ resource reach 'Microsoft.Insights/webtests@2022-06-15' = {
     Name: 'img-reach-${key}'
     Kind: 'standard'
     Enabled: true
-    Frequency: 300
+    Frequency: 300 // CUSTOMIZE: seconds between tests (each run from each location is billed)
     Timeout: 30
     RetryEnabled: true
+    // CUSTOMIZE: test locations, ideally where the customer's users are. img-reach fires when 2 of them fail.
     Locations: map(['us-va-ash-azr', 'us-tx-sn1-azr', 'us-il-ch1-azr', 'emea-gb-db3-azr', 'emea-nl-ams-azr'], id => { Id: id })
     Request: {
       RequestUrl: '${endpoint}openai/v1/images/generations'

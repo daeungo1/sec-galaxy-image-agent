@@ -2,15 +2,15 @@
   "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
   "contentVersion": "1.0.0.0",
   "parameters": {
-    "arm": { "type": "String" },
-    "alertsScope": { "type": "String" },
-    "groupName": { "type": "String" },
-    "signals": { "type": "Object" },
-    "option": { "type": "Int", "allowedValues": [1, 2, 3] },
-    "sevAWindowSec": { "type": "Int" },
-    "sevBWindowSec": { "type": "Int" },
-    "correlateSec": { "type": "Int", "defaultValue": 90 },
-    "sreThreadsUrl": { "type": "String", "defaultValue": "" }
+    "arm": { "type": "String", "metadata": { "description": "Azure Resource Manager endpoint of the cloud, from environment().resourceManager." } },
+    "alertsScope": { "type": "String", "metadata": { "description": "Alerts Management API URL of the subscription, used to list the alerts firing now." } },
+    "groupName": { "type": "String", "metadata": { "description": "Resource group whose alerts are correlated (the one this stack is deployed to)." } },
+    "signals": { "type": "Object", "metadata": { "description": "Signal map from main.bicep: alert rule name -> { region, group, resourceId }. A rule missing from it is ignored." } },
+    "option": { "type": "Int", "allowedValues": [1, 2, 3], "metadata": { "description": "Response option: 1 opens every Sev at once and applies the agent verdict afterwards; 2 and 3 wait for the agent first." } },
+    "sevAWindowSec": { "type": "Int", "metadata": { "description": "Seconds from the alert firing until the wait for the agent verdict ends on Sev A." } },
+    "sevBWindowSec": { "type": "Int", "metadata": { "description": "Seconds from the alert firing until the wait for the agent verdict ends on Sev B and C." } },
+    "correlateSec": { "type": "Int", "defaultValue": 90, "metadata": { "description": "Seconds during which alerts of the same region are read again to judge one incident together (options 2 and 3)." } },
+    "sreThreadsUrl": { "type": "String", "defaultValue": "", "metadata": { "description": "Threads API of the Azure SRE Agent. Empty: no agent, every run falls back to the rule Sev." } }
   },
   "triggers": { "manual": { "type": "Request", "kind": "Http", "inputs": { "schema": { "type": "object" } } } },
   "actions": {
@@ -34,11 +34,13 @@
     },
     "Init_sev": {
       "type": "InitializeVariable",
+      "description": "Sev decided from the alerts firing in the region: A, B, C or NONE (no case signal).",
       "inputs": { "variables": [{ "name": "sev", "type": "string", "value": "NONE" }] },
       "runAfter": { "Own_guid": ["Succeeded"] }
     },
     "Init_verdict": {
       "type": "InitializeVariable",
+      "description": "Agent verdict for this incident: waiting until a GALAXY_VERDICT_V1 line is found or the deadline passes.",
       "inputs": { "variables": [{ "name": "verdict", "type": "string", "value": "waiting" }] },
       "runAfter": { "Init_sev": ["Succeeded"] }
     },
@@ -53,7 +55,7 @@
       "description": "Fired alerts of a case group take the case path. Everything else, including resolved alerts, goes to the else branch.",
       "expression": "@and(equals(outputs('Essentials')?['monitorCondition'], 'Fired'), contains(createArray('probe', 'reach', 'platform', 'latency', 'latencyCrit', 'quota', 'quotaCrit'), coalesce(outputs('Signal')?['group'], '')))",
       "actions": {
-        "Correlate_until": { "type": "Compose", "inputs": "@addSeconds(utcNow(), parameters('correlateSec'))", "runAfter": {} },
+        "Correlate_until": { "type": "Compose", "description": "End of the correlation loop: now + correlateSec.", "inputs": "@addSeconds(utcNow(), parameters('correlateSec'))", "runAfter": {} },
         "Correlate": {
           "type": "Until",
           "description": "For correlateSec (90 s), re-read every alert still firing in the region and recompute Sev, so near-simultaneous alerts of one incident are judged together. Stops early at Sev A, and in option 1 at any Sev: the case opens now and a later alert of the same incident escalates it through its own run.",
@@ -83,11 +85,13 @@
             },
             "Alert_groups": {
               "type": "Select",
+              "description": "Evidence group of each alert, looked up by rule name in the signals map (main.bicep). Rules not in the map give null and do not count.",
               "inputs": { "from": "@body('Same_region')", "select": "@parameters('signals')?[last(split(item()?['properties']?['essentials']?['alertRule'], '/'))]?['group']" },
               "runAfter": { "Same_region": ["Succeeded"] }
             },
             "Alert_guids": {
               "type": "Select",
+              "description": "Alert IDs of the correlated alerts, so that a verdict for any of them can be matched to this incident.",
               "inputs": { "from": "@body('Same_region')", "select": "@toLower(last(split(item()?['id'], '/')))" },
               "runAfter": { "Same_region": ["Succeeded"] }
             },
@@ -99,6 +103,7 @@
             },
             "Set_guids": {
               "type": "SetVariable",
+              "description": "Correlated alert IDs plus this alert's own ID, comma separated.",
               "inputs": { "name": "guids", "value": "@{join(union(body('Alert_guids'), createArray(outputs('Own_guid'))), ',')}" },
               "runAfter": { "Alert_guids": ["Succeeded"] }
             },
@@ -113,8 +118,9 @@
             },
             "Not_yet_A": {
               "type": "If",
+              "description": "Sev A already: no need to wait for more alerts.",
               "expression": "@not(equals(variables('sev'), 'A'))",
-              "actions": { "Index_delay": { "type": "Wait", "inputs": { "interval": { "count": 10, "unit": "Second" } }, "runAfter": {} } },
+              "actions": { "Index_delay": { "type": "Wait", "description": "Alerts fired seconds apart may not be listed yet; wait 10 s before reading them again.", "inputs": { "interval": { "count": 10, "unit": "Second" } }, "runAfter": {} } },
               "else": { "actions": {} },
               "runAfter": { "Set_sev": ["Succeeded"] }
             }
@@ -147,6 +153,7 @@
             },
             "Open_first": {
               "type": "If",
+              "description": "Option 1: open the case now at the rule Sev, before waiting for the agent.",
               "expression": "@equals(outputs('Fast_path'), true)",
               "actions": {
                 "Open_fast_case": {
@@ -229,6 +236,7 @@
                 },
                 "Recommendations": {
                   "type": "Select",
+                  "description": "<alertGuid>:<recommendation> pairs from the agent's verdict lines.",
                   "inputs": { "from": "@body('For_this_incident')", "select": "@concat(toLower(item()[3]), ':', item()[7])" },
                   "runAfter": { "For_this_incident": ["Succeeded"] }
                 },
@@ -243,10 +251,12 @@
                 },
                 "Still_waiting": {
                   "type": "If",
+                  "description": "No verdict yet: wait and read the threads again until the deadline.",
                   "expression": "@equals(variables('verdict'), 'waiting')",
                   "actions": {
                     "Poll_delay": {
                       "type": "Wait",
+                      "description": "Read the agent threads again in 10 s, or at the deadline if that comes first.",
                       "inputs": { "until": { "timestamp": "@if(less(ticks(addSeconds(utcNow(), 10)), ticks(outputs('Deadline'))), addSeconds(utcNow(), 10), outputs('Deadline'))" } },
                       "runAfter": {}
                     }
@@ -271,6 +281,7 @@
             },
             "Still_firing": {
               "type": "Query",
+              "description": "Correlated alerts that are still open after the wait. If the alert list cannot be read, none are assumed.",
               "inputs": {
                 "from": "@if(equals(actions('Recheck_alerts')?['status'], 'Succeeded'), body('Recheck_alerts')?['value'], json('[]'))",
                 "where": "@and(not(equals(item()?['properties']?['essentials']?['alertState'], 'Closed')), contains(variables('guids'), toLower(last(split(item()?['id'], '/')))))"
@@ -297,6 +308,7 @@
             },
             "Open_after_wait": {
               "type": "If",
+              "description": "Options 2 and 3: open the case at the final Sev. NONE opens nothing.",
               "expression": "@contains(createArray('A', 'B', 'C'), outputs('Final'))",
               "actions": {
                 "Open_case": {
@@ -397,6 +409,7 @@
                 "actions": {
                   "Close_failed": {
                     "type": "Terminate",
+                    "description": "The resolved alert could not be closed: fail the run so that the self-check rule pages people.",
                     "inputs": {
                       "runStatus": "Failed",
                       "runError": { "code": "AlertNotClosed", "message": "@{coalesce(body('Close_resolved_alert')?['error']?['message'], 'changestate failed')}" }

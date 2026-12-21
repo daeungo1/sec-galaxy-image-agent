@@ -11,6 +11,10 @@
 //
 // Production: deploy through scripts/deploy.ps1. The thresholds below are SAMPLES from the lab; set them from the
 // customer's own Sev definitions and traffic baseline (README, section 5).
+//
+// Forking this repository: every place a customer is expected to change is marked "CUSTOMIZE:".
+// List them with  grep -rn "CUSTOMIZE:" .  and read docs/customization.md for the order to change them in.
+// Prefer a config file (config/production.sample.json) over editing defaults here, so upstream changes merge cleanly.
 metadata description = 'Galaxy Image incident response: Foundry endpoints, signals, alert rules and the Case Opener.'
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -20,6 +24,7 @@ metadata description = 'Galaxy Image incident response: Foundry endpoints, signa
 @description('Home region for monitoring, Log Analytics and the Case Opener.')
 param location string = 'eastus2'
 
+// CUSTOMIZE: one entry per Foundry region. In production set accountId to the customer's existing account.
 @description('''Foundry endpoints, one entry per region:
   key         short region key used in rule names (img-429-<key>)
   location    region of the Foundry account
@@ -32,6 +37,7 @@ param regions array = [
   { key: 'eu', location: 'swedencentral', probeFrom: 'eastus2' }
 ]
 
+// CUSTOMIZE: the deployment name the application calls. Same name in every region.
 @description('Model deployment that the app calls. The metric rules and the probe filter on it.')
 param deploymentName string = 'galaxy-image'
 
@@ -43,6 +49,7 @@ param capacity int = 1
 @description('Lab: per-region capacity override, for example { us: 3 }.')
 param capacityByRegion object = {}
 
+// CUSTOMIZE: the customer's existing workspace, so logs and log alerts stay where operations already look.
 @description('Existing Log Analytics workspace for diagnostic logs and log alerts. Empty creates law-galaxy-image.')
 param existingWorkspaceId string = ''
 
@@ -56,6 +63,7 @@ param options array = [1]
 @description('Seconds from the alert firing until the option stops waiting for the agent on Sev A. Option 1 has already opened the case and only waits for the verdict to apply to it.')
 param sevAWindowSec object = { '1': 600, '2': 300, '3': 900 }
 
+// CUSTOMIZE: production 900 s and 60 min (config/production.sample.json). Keep dedupeMinutes * 60 above sevBWindowSec.
 @description('Seconds from the alert firing until the option stops waiting for the agent on Sev B and C. Options 2 and 3 then decide by the rules; option 1 only stops waiting for the verdict.')
 param sevBWindowSec int = 900
 
@@ -112,7 +120,9 @@ param includeDrills bool = false
 param extraOpenerNames array = []
 
 // ---------------------------------------------------------------------------------------------------------------
-// Sev thresholds (SAMPLE values; see README section 3). The agent skill quotes the same rules: change both together.
+// CUSTOMIZE: Sev thresholds (SAMPLE values; see README section 3). Prefer thresholdOverrides in the config file.
+// The Sev rule lives in three places that must agree: these thresholds and the signal map below, the Case Opener
+// (logicapp/case-opener.json, Set_sev) and the agent skill (sre-agent/skills/image-incident-triage, section 2).
 //   Sev A: 429 > throttledCrit, or latency p95 > logP95CritMs with slowRequests over it, or two signal types at once
 //   Sev B: 429 > throttled, or latency p95 > logP95Ms with slowRequests over it, or 5xx > serverErrors
 //   Sev C: the probe or the availability test alone
@@ -134,6 +144,7 @@ param thresholdOverrides object = {}
 var limits = union(thresholds, thresholdOverrides)
 
 var suffix = uniqueString(resourceGroup().id)
+// CUSTOMIZE: tags the customer's Azure Policy requires (owner, cost center, environment).
 var tags = { workload: 'galaxy-image', managedBy: 'sec-galaxy-image-agent' }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -189,7 +200,7 @@ module endpoints 'modules/endpoint.bicep' = [for r in regions: {
 //   platform                     5xx and availability rate (one source, so they count once)
 //   latency, quota               Sev B on their own
 //   latencyCrit, quotaCrit       Sev A on their own; they also count as latency and quota for the two-signal rule
-// A new rule must be added here, or the Case Opener ignores it.
+// CUSTOMIZE: a new rule in alerts.bicep must be added here (prefix -> group), or the Case Opener ignores it.
 var kinds = [
   { prefix: 'img-probe', group: 'probe' }
   { prefix: 'img-reach', group: 'reach' }

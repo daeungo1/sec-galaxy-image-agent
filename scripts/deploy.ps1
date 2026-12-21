@@ -47,9 +47,10 @@
   ./scripts/deploy.ps1 -ConfigFile ./config/production.local.json -LiveOption 1 -SupportFile ./support.local.json -NotifyEmail oncall@example.com
 
 .EXAMPLE
-  # Lab, as used for the 2026-12-13 tests (real cases marked [TEST])
-  ./scripts/deploy.ps1 -ConfigFile ./config/lab.json -LiveOption 1 -SupportFile ./support.local.json -TestNote 'TEST ONLY: please close.' -IncludeDrills -DisableProbe
+  # Lab, as used for the 2026-12-14 tests (real cases marked [TEST])
+  ./scripts/deploy.ps1 -ConfigFile ./config/lab.json -LiveOption 1 -SupportFile ./support.local.json -TestNote 'TEST ONLY: please close.' -IncludeDrills
 #>
+# CUSTOMIZE: resource group, region and agent name. Pass them on the command line or change the defaults in a fork.
 param(
   [string]$ResourceGroup = 'rg-sec-galaxy-image',
   [string]$Location = 'eastus2',

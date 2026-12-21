@@ -29,9 +29,11 @@ $exists = az resource list -g $ResourceGroup --resource-type Microsoft.App/agent
 if ($exists -eq '0') {
   az sre agent create -g $ResourceGroup -n $AgentName -l $Location --system-assigned true `
     --action-configuration '{identity:system,mode:Review,access-level:Low}' `
-    --default-model '{provider:MicrosoftFoundry,name:gpt-5.4}' --grant-access-to-me admin -o none
+    --default-model '{provider:MicrosoftFoundry,name:gpt-5.4}' --grant-access-to-me admin -o none # CUSTOMIZE: model (AAU rate differs)
 }
-# Read-only access to this resource group. In production, add the resource group of the customer's Foundry account.
+# Read-only access to this resource group.
+# CUSTOMIZE: in production also grant the resource groups of the customer's Foundry accounts and workspace, and list
+# them in managed-resources below, or the agent cannot read the metrics and logs it has to verify.
 az sre managed-resource grant @common --identity system --scope $scope --roles Reader 'Monitoring Reader' 'Log Analytics Reader' -o none
 az sre agent update -g $ResourceGroup -n $AgentName `
   --knowledge-graph-configuration "{identity:system,managed-resources:[$scope]}" `
@@ -41,6 +43,7 @@ az sre agent update -g $ResourceGroup -n $AgentName `
 az sre skill create @common --file-path "$root/sre-agent/skills/image-incident-triage/SKILL.md" --tools RunAzCliReadCommands --overwrite true -o none
 az sre subagent create @common -n image-incident-commander --value "@$root/sre-agent/agents/image-incident-commander.json" --overwrite true -o none
 
+# CUSTOMIZE: the title filter follows the rule name prefix (img-). Change both together.
 # Merging is off and one attempt per alert: the Case Opener matches each verdict to one alert instance.
 # A repeat firing of a rule whose last alert only resolved is still folded into that alert's thread by the agent;
 # the Case Opener closes resolved alerts so that the next firing gets a fresh investigation.

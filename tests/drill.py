@@ -43,6 +43,7 @@ import time
 import urllib.error
 import urllib.request
 
+# CUSTOMIZE: point the tool at your lab with environment variables instead of editing these defaults.
 RG = os.environ.get("GALAXY_RG", "rg-sec-galaxy-image")
 AGENT = os.environ.get("GALAXY_AGENT", "sre-galaxy-image")
 DEPLOYMENT = os.environ.get("GALAXY_DEPLOYMENT", "galaxy-image")

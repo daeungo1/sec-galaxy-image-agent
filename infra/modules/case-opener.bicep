@@ -6,6 +6,9 @@
 //   la-img-ticket-opt<N>  Ticket. One run at a time, so two alerts of one incident cannot open two cases. Its own run
 //                         history is the dedupe ledger. Calls the Azure Support API unless dryRun.
 //
+// CUSTOMIZE: the workflow names la-img-opener-opt<N> / la-img-ticket-opt<N> also appear in the self-check rules
+// (alerts.bicep) and in tests/drill.py. Rename them in all three places, or keep them.
+//
 // Identities and roles (all system-assigned, least privilege):
 //   Ticket  Reader on itself (reads its run history)                  this template
 //           Support Request Contributor on the subscription           scripts/deploy.ps1 (subscription scope)
@@ -57,7 +60,7 @@ resource ticket 'Microsoft.Logic/workflows@2019-05-01' = {
       arm: { value: arm }
       selfId: { value: resourceId('Microsoft.Logic/workflows', 'la-img-ticket-opt${option}') }
       supportScope: { value: subscription().id }
-      service: { value: 'galaxy-image' }
+      service: { value: 'galaxy-image' } // CUSTOMIZE: case name prefix, <service>-<yyyyMMddHHmmss>
       dryRun: { value: dryRun }
       dedupeMinutes: { value: dedupeMinutes }
       testNote: { value: testNote }

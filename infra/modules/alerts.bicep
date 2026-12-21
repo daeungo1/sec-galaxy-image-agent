@@ -33,6 +33,7 @@ param tags object
 
 resource openers 'Microsoft.Logic/workflows@2019-05-01' existing = [for name in concat(openerNames, extraOpenerNames): { name: name }]
 
+// CUSTOMIZE: people-facing receivers. Add the customer's SMS, voice, ITSM webhook or Teams (through a Logic App) here.
 resource notify 'Microsoft.Insights/actionGroups@2023-01-01' = {
   name: 'ag-img-notify'
   location: 'global'
@@ -71,6 +72,8 @@ var account = 'Microsoft.CognitiveServices/accounts'
 var workflow = 'Microsoft.Logic/workflows'
 
 // Metric rules per region. Metrics arrive within about a minute, so these are the fastest signals.
+// CUSTOMIZE: add, remove or retune rules here. Keep the name pattern img-<signal>-<region>, register the prefix in the
+// signal map (main.bicep) and describe the signal in the agent skill. Thresholds come from main.bicep.
 var perRegion = flatten(map(range(0, length(regionKeys)), i => [
   {
     name: 'img-probe-${regionKeys[i]}', severity: 0, scope: probeIds[i], namespace: workflow, metric: 'RunsFailed', agg: 'Total', op: 'GreaterThan', threshold: 0
@@ -109,7 +112,8 @@ var perRegion = flatten(map(range(0, length(regionKeys)), i => [
   }
 ]))
 
-// Lab only (includeDrills). Foundry cannot be made to fail on demand, so drills stand in for the signals:
+// Lab only (includeDrills). Foundry cannot be made to fail on demand, so drills stand in for the signals.
+// A fork may delete this block together with the img-drill/img-smoke entries of the signal map and skill section 6:
 //   img-drill-5xx-us   fires on HTTP 400 (send invalid requests) and resolves on its own: the drill for 5xx
 //   img-drill-*-us     fire on HTTP 200 traffic; created disabled and switched on by tests/drill.py
 //   img-smoke-*-us     look like a platform signal but have nothing behind them: the agent should answer no_case
@@ -202,12 +206,13 @@ resource reachRules 'Microsoft.Insights/metricAlerts@2018-03-01' = [for (key, i)
       'odata.type': 'Microsoft.Azure.Monitor.WebtestLocationAvailabilityCriteria'
       webTestId: webtestIds[i]
       componentId: appInsightsId
-      failedLocationCount: 2
+      failedLocationCount: 2 // CUSTOMIZE: locations that must fail together (of the five in endpoint.bicep)
     }
     actions: toBoth
   }
 }]
 
+// CUSTOMIZE: the latency rule query. It reads the Foundry RequestResponse diagnostic log (account-access.bicep).
 // Server-side latency from Foundry diagnostic logs (Log Analytics). Only HTTP 200 counts, so fast error responses
 // cannot pull p95 down. Logs arrive later than metrics (usually 1-3 minutes), so these alert 1-2 minutes after the
 // metric rules.

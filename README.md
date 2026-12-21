@@ -13,9 +13,26 @@ Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에�
 > 3. **1안 검증 (2026-12-14)**: 실제 Support Case로 9개 조건, 모두 규칙 Sev대로 바로 Case Open
 >    - 3-1. Sev A는 경보 후 4~5초, Sev B · C는 13~18초. 오탐 2건은 Agent가 걸러 닫기 검토 메모 · C 하향
 > 4. **Production 준비**: 고객의 기존 Foundry 계정에 연결, 기준값은 설정 파일에서 Custom, 운영 전 결정 4건
+>    - 4-1. 이 저장소는 워크플로 정의 샘플. 고객이 fork해서 [Custom 가이드](docs/customization.md)와 코드의 `CUSTOMIZE:` 표시를 따라 고쳐 씀
 
 > [!NOTE]
 > Sev 기준, 임계값, 장애 시나리오는 **검증용 Sample**입니다. Production에서는 고객의 장애 등급, 실제 트래픽, 연락 체계에 맞춰 다시 정합니다.
+
+### 저장소 구성과 쓰는 법
+
+**장애 대응 워크플로를 정의하고 랩에서 검증한 샘플입니다. 고객은 fork해서 자기 Azure 환경에 맞게 고쳐 씁니다.** 고객 환경 값은 설정 파일에, 구조 변경은 코드의 `CUSTOMIZE:` 표시 지점(`git grep -n "CUSTOMIZE:"`)에서 합니다. 순서와 함께 바꿔야 하는 곳은 [Fork 후 Custom 가이드](docs/customization.md)에 있습니다.
+
+```text
+sec-galaxy-image-agent/
+├─ config/        배포 설정 JSON. production.sample.json을 복사해 고객 값 입력      → config/README.md
+├─ infra/         Bicep. 경보, Case Opener · Ticket, 프로브, 가용성 테스트          → infra/README.md
+├─ logicapp/      워크플로 정의 JSON (Case Opener, Ticket, 프로브)와 인터페이스        → logicapp/README.md
+├─ sre-agent/     SRE Agent 지침과 Skill (Alert Rule과 같은 Sev 표)                  → sre-agent/README.md
+├─ scripts/       deploy.ps1 (전체 배포), deploy-sre-agent.ps1 (Agent)              → scripts/README.md
+├─ tests/         랩 시험 도구 (drill.py, option1-suite.sh, 처음 설계 비교)           → tests/README.md
+├─ docs/          아키텍처 · 흐름 SVG, 검증 기록, Custom 가이드                       → docs/README.md
+└─ support.example.json   Support 연락처 템플릿 (support.local.json으로 복사, 커밋 금지)
+```
 
 ## 1. 아키텍처 설계안
 
@@ -225,6 +242,8 @@ Ticket 워크플로가 Azure Support API로 연 Case의 접수 메일입니다.
 2. **DRY_RUN 배포**: Case를 열지 않고 판단만 기록, 며칠간 실제 장애 이력과 비교
 3. **조정 후 실제 적용**: 임계값을 맞춘 뒤 `-LiveOption 1`로 다시 배포
 
+바꿀 위치와 함께 고쳐야 하는 파일은 [Fork 후 Custom 가이드](docs/customization.md)에 정리했습니다.
+
 <details>
 <summary><b>Production 준비 · Custom 항목 상세</b></summary>
 
@@ -307,12 +326,12 @@ bash tests/option1-suite.sh ./out 3
 
 | 경로 | 내용 |
 |---|---|
-| [config/](config/) | 배포 설정. `production.sample.json`(템플릿), `lab.json`(이번 랩) |
-| [infra/](infra/) | Bicep. `main.bicep`(파라미터 · 신호 맵), `modules/`(엔드포인트, 계정 권한, 경보, Case Opener) |
+| [config/](config/README.md) | 배포 설정. `production.sample.json`(템플릿), `lab.json`(이번 랩) |
+| [infra/](infra/README.md) | Bicep. `main.bicep`(파라미터 · 신호 맵), `modules/`(엔드포인트, 계정 권한, 경보, Case Opener) |
 | [logicapp/](logicapp/) | Case Opener, Ticket, 프로브 워크플로와 [인터페이스 설명](logicapp/README.md) |
-| [sre-agent/](sre-agent/) | 조사 Agent와 Skill. 고객의 Agent.md, Skill.md를 옮길 위치 |
-| [scripts/](scripts/) | `deploy.ps1`(전체 배포), `deploy-sre-agent.ps1`(Agent, Skill, 대응 계획) |
-| [tests/](tests/) | 시험 도구 `drill.py`, 종합 시험 `option1-suite.sh`, 처음 설계(HTML) 비교용 워크플로 |
+| [sre-agent/](sre-agent/README.md) | 조사 Agent와 Skill. 고객의 Agent.md, Skill.md를 옮길 위치 |
+| [scripts/](scripts/README.md) | `deploy.ps1`(전체 배포), `deploy-sre-agent.ps1`(Agent, Skill, 대응 계획) |
+| [tests/](tests/README.md) | 시험 도구 `drill.py`, 종합 시험 `option1-suite.sh`, 처음 설계(HTML) 비교용 워크플로 |
 
 **비용**: SRE Agent는 조사하지 않아도 시간당 4 AAU가 과금되며, 중지가 아니라 **삭제해야** 멈춥니다. 프로브는 리전마다 하루 288장의 이미지를 만들며 `-DisableProbe`로 멈출 수 있습니다. 전체 월비용은 [참고 추정치](#참고-추정치-월비용)에 있습니다.
 

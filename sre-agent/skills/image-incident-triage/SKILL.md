@@ -5,7 +5,7 @@ description: Use for Azure Monitor alerts whose rule name starts with "img-" on 
 
 # Galaxy Image incident verification
 
-<!-- Reference skill. The Sev table in section 2 must match the Case Opener rule (logicapp/case-opener.json, Set_sev) and the thresholds in infra/main.bicep. When the customer changes Sev criteria or alert rules, change this table in the same change. For production, add the customer's own checks, and keep: read-only commands, no Log Analytics queries in Review mode, and the verdict line defined in the agent instructions. -->
+<!-- CUSTOMIZE: reference skill. The Sev table in section 2 must match the Case Opener rule (logicapp/case-opener.json, Set_sev) and the thresholds in infra/main.bicep. When the customer changes Sev criteria or alert rules, change this table in the same change. For production, add the customer's own checks, and keep: read-only commands, no Log Analytics queries in Review mode, and the verdict line defined in the agent instructions. -->
 
 Goal: a verdict within two minutes. Speed over completeness. Read-only commands only.
 

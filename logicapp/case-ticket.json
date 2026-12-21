@@ -2,14 +2,14 @@
   "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
   "contentVersion": "1.0.0.0",
   "parameters": {
-    "arm": { "type": "String" },
-    "selfId": { "type": "String" },
-    "supportScope": { "type": "String" },
-    "service": { "type": "String" },
-    "dryRun": { "type": "Bool", "defaultValue": true },
-    "dedupeMinutes": { "type": "Int", "defaultValue": 60 },
-    "testNote": { "type": "String", "defaultValue": "" },
-    "support": { "type": "SecureObject", "defaultValue": {} }
+    "arm": { "type": "String", "metadata": { "description": "Azure Resource Manager endpoint of the cloud." } },
+    "selfId": { "type": "String", "metadata": { "description": "Resource ID of this workflow: its own run history is the dedupe ledger." } },
+    "supportScope": { "type": "String", "metadata": { "description": "Subscription in which Support cases are opened (/subscriptions/<id>)." } },
+    "service": { "type": "String", "metadata": { "description": "Case name prefix: <service>-<yyyyMMddHHmmss of the first alert>. Also the ledger key." } },
+    "dryRun": { "type": "Bool", "defaultValue": true, "metadata": { "description": "true records the decision only; false calls the Azure Support API." } },
+    "dedupeMinutes": { "type": "Int", "defaultValue": 60, "metadata": { "description": "Minutes in which another request for the same incident joins the open case instead of opening another." } },
+    "testNote": { "type": "String", "defaultValue": "", "metadata": { "description": "Non-empty marks cases as tests: [TEST] in the title and this text first in the description." } },
+    "support": { "type": "SecureObject", "defaultValue": {}, "metadata": { "description": "serviceId, problemClassificationId and contact (support.example.json). Secure: never shown in run history." } }
   },
   "triggers": {
     "manual": {
@@ -85,6 +85,7 @@
       "actions": {
         "Respond_duplicate": {
           "type": "Response",
+          "description": "Tell the Case Opener the incident already has a case at this Sev or higher.",
           "kind": "Http",
           "inputs": {
             "statusCode": 200,
@@ -95,6 +96,7 @@
         },
         "Stop_duplicate": {
           "type": "Terminate",
+          "description": "End as Cancelled, so that the run does not become a ledger entry.",
           "inputs": { "runStatus": "Cancelled" },
           "runAfter": { "Respond_duplicate": ["Succeeded"] }
         }
@@ -109,6 +111,7 @@
       "actions": {
         "Record_dry_run": {
           "type": "Compose",
+          "description": "DRY_RUN: keep the decision in the run history (and Log Analytics) without calling Azure Support.",
           "inputs": {
             "dryRun": true,
             "outcome": "@outputs('Outcome')",
@@ -129,6 +132,7 @@
         "actions": {
           "Write_support": {
             "type": "Switch",
+            "description": "Call Azure Support according to the ledger outcome.",
             "expression": "@outputs('Outcome')",
             "cases": {
               "Opened": {
@@ -168,6 +172,7 @@
                     "actions": {
                       "Get_ticket": {
                         "type": "Http",
+                        "description": "Read the case by its name: creation is asynchronous and may finish after the PUT call reports a failure.",
                         "inputs": {
                           "method": "GET",
                           "uri": "@{parameters('arm')}@{substring(parameters('supportScope'), 1)}/providers/Microsoft.Support/supportTickets/@{outputs('Case_name')}",
@@ -178,6 +183,7 @@
                       },
                       "Pause": {
                         "type": "Wait",
+                        "description": "Wait 10 s before reading the case again.",
                         "inputs": { "interval": { "count": 10, "unit": "Second" } },
                         "runAfter": { "Get_ticket": ["Succeeded", "Failed"] }
                       }
@@ -196,6 +202,7 @@
                         "actions": {
                           "Create_fallback_ticket": {
                             "type": "Http",
+                            "description": "The Support API refused critical (no contact phone number): file the same case as moderate, marked [Sev A, filed as B].",
                             "inputs": {
                               "method": "PUT",
                               "uri": "@{parameters('arm')}@{substring(parameters('supportScope'), 1)}/providers/Microsoft.Support/supportTickets/@{outputs('Case_name')}",
@@ -224,6 +231,7 @@
                           "actions": {
                             "Create_failed": {
                               "type": "Terminate",
+                              "description": "The case could not be created: fail the run so that the self-check rule pages people to open it by hand.",
                               "inputs": {
                                 "runStatus": "Failed",
                                 "runError": {

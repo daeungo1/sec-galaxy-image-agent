@@ -2,9 +2,9 @@
   "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
   "contentVersion": "1.0.0.0",
   "parameters": {
-    "endpoint": { "type": "String" },
-    "model": { "type": "String" },
-    "intervalMinutes": { "type": "Int", "defaultValue": 5 }
+    "endpoint": { "type": "String", "metadata": { "description": "Foundry endpoint of the region, https://<account>.openai.azure.com/." } },
+    "model": { "type": "String", "metadata": { "description": "Model deployment that the app calls (deploymentName)." } },
+    "intervalMinutes": { "type": "Int", "defaultValue": 5, "metadata": { "description": "Minutes between probe runs. Each run creates one billed image." } }
   },
   "triggers": {
     "every": { "type": "Recurrence", "recurrence": { "frequency": "Minute", "interval": "@parameters('intervalMinutes')" } }
@@ -26,11 +26,13 @@
     },
     "First_failed": {
       "type": "If",
+      "description": "Anything but HTTP 200 or 429 is a failure. 429 is capacity, which the 429 rules report, not an outage.",
       "expression": "@not(contains(createArray(200, 429), coalesce(outputs('Generate')?['statusCode'], 0)))",
       "actions": {
-        "Pause": { "type": "Wait", "inputs": { "interval": { "count": 15, "unit": "Second" } }, "runAfter": {} },
+        "Pause": { "type": "Wait", "description": "Wait 15 s, so that one transient error does not count.", "inputs": { "interval": { "count": 15, "unit": "Second" } }, "runAfter": {} },
         "Generate_again": {
           "type": "Http",
+          "description": "Second image request with the same small, low-quality prompt.",
           "inputs": {
             "method": "POST",
             "uri": "@{parameters('endpoint')}openai/v1/images/generations",
@@ -44,6 +46,7 @@
         },
         "Second_failed": {
           "type": "If",
+          "description": "Two failures in a row: decide whether it is the probe's own setup or the endpoint.",
           "expression": "@not(contains(createArray(200, 429), coalesce(outputs('Generate_again')?['statusCode'], 0)))",
           "actions": {
             "Misconfigured": {
@@ -51,12 +54,13 @@
               "description": "400, 401, 403 and 404 point at the probe, its role or the deployment. People are told through the heartbeat rule, but it is not outage evidence.",
               "expression": "@contains(createArray(400, 401, 403, 404), coalesce(outputs('Generate_again')?['statusCode'], 0))",
               "actions": {
-                "Probe_misconfigured": { "type": "Terminate", "inputs": { "runStatus": "Cancelled" }, "runAfter": {} }
+                "Probe_misconfigured": { "type": "Terminate", "description": "End as Cancelled: not counted by img-probe (RunsFailed), but no success either, so img-hb-probe pages people.", "inputs": { "runStatus": "Cancelled" }, "runAfter": {} }
               },
               "else": {
                 "actions": {
                   "Probe_failed": {
                     "type": "Terminate",
+                    "description": "End as Failed with the HTTP status: img-probe-<region> fires.",
                     "inputs": {
                       "runStatus": "Failed",
                       "runError": { "code": "@{concat('HTTP_', coalesce(outputs('Generate_again')?['statusCode'], 0))}", "message": "Two consecutive image requests failed." }

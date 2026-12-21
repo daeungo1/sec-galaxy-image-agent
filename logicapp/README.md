@@ -61,3 +61,17 @@ GALAXY_VERDICT_V1:{"alertGuid":"<소문자 GUID>","recommendation":"open|downgra
 | 접수 응답 지연 | 생성은 비동기라 첫 호출이 실패로 보여도 Case가 있을 수 있음. 최대 6회 조회 후 판단 |
 | 격상 · 하향 | `PATCH severity`. 엔지니어가 맡은 뒤에는 Azure가 거절할 수 있고, 실패한 실행은 담당자 경보로 이어짐 |
 | 메모 | `communications`에 메모 추가. Case는 닫지 않음 (닫기는 사람이 판단) |
+
+## Custom 지점
+
+JSON에는 주석을 쓸 수 없어서, 각 단계의 뜻은 `description`(디자이너에 표시)과 파라미터의 `metadata.description`에 적었습니다. 고객이 자주 고치는 곳은 아래와 같습니다.
+
+| 고칠 것 | 파일 · 단계 | 함께 고칠 곳 |
+|---|---|---|
+| Sev 조합 (어떤 증거 그룹이면 A · B · C) | case-opener.json `Set_sev` | [main.bicep](../infra/main.bicep) 신호 맵, [SKILL.md](../sre-agent/skills/image-incident-triage/SKILL.md) 2장 |
+| Case 제목 · 설명 | case-ticket.json `Create_support_ticket`, `Create_fallback_ticket`의 `title`, `description` | 없음 |
+| Support 심각도 매핑 (A critical, B moderate, C minimal) | case-ticket.json `Create_support_ticket`, `Raise_severity`, `Lower_severity` | Sev 표 문서 |
+| 프로브 요청 (프롬프트, 크기, 품질) | probe.json `Generate`, `Generate_again` | 없음. 요청 1건마다 이미지 1장 과금 |
+| Agent 권고 대기 주기 | case-opener.json `Poll_delay` (10초) | 없음 |
+
+워크플로를 디자이너에서 고친 경우 **코드 보기의 JSON을 이 파일에 다시 붙여 넣어야** 다음 배포에서 덮어쓰이지 않습니다. 파라미터 값은 Bicep이 넣으므로 `parameters` 블록의 정의만 남깁니다.
