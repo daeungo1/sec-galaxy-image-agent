@@ -1,5 +1,5 @@
 {
-  "_readme": "Copy to notify.local.json (never committed) and pass it with deploy.ps1 -NotifyFile. Every key is optional. Slack: set slackChannel in the config file too. emails: reports go out through an Office 365 Outlook connection that someone authorizes once in the portal.",
+  "_readme": "Copy to notify.local.json (never committed) and pass it with deploy.ps1 -NotifyFile. Every key is optional. Slack: create the bot from slack/app-manifest.json, set slackChannel in the config file too, and check both with scripts/check-slack.ps1 (docs/slack-setup.md). emails: reports go out through an Office 365 Outlook connection that someone authorizes once in the portal.",
   "slackBotToken": "xoxb-...",
   "webhooks": [
     "https://chat.googleapis.com/v1/spaces/<space>/messages?key=<key>&token=<token>"

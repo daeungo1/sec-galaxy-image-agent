@@ -182,10 +182,10 @@
         },
         "First_message": {
           "type": "Compose",
-          "description": "Message as the first report of a case (no thread).",
+          "description": "Message as the first report of a case (no thread). Slack reads &, < and > as markup, so they are escaped.",
           "inputs": {
             "channel": "@parameters('slackChannel')",
-            "text": "@{concat(outputs('Headline'), decodeUriComponent('%0A'), outputs('Details'))}",
+            "text": "@{replace(replace(replace(concat(outputs('Headline'), decodeUriComponent('%0A'), outputs('Details')), '&', '&amp;'), '<', '&lt;'), '>', '&gt;')}",
             "metadata": {
               "event_type": "galaxy_case",
               "event_payload": {

@@ -18,7 +18,7 @@
 | 연락 체계 (담당자 메일 · SMS · 음성, 24시간 연락) | 환경 설정 `onCall` | [배포 가이드 5장](deployment-guide.md#5-연락-대상) |
 | Support 연락처, Sev A용 전화번호 | `support.local.json` | [배포 가이드 5장](deployment-guide.md#5-연락-대상) |
 | 고객 우선순위(P1–P4) ↔ Azure 심각도 | [case-ticket.json](../logicapp/case-ticket.json) | [경보 기준 바꾸기 4장](alert-criteria.md#4-코드를-고쳐야-하는-경우) |
-| Case 보고 Slack 채널 · 봇 | 환경 설정 `slackChannel`, `notify.local.json` | [배포 가이드 5장](deployment-guide.md#5-연락-대상) |
+| Case 보고 Slack 채널 · 봇 | 환경 설정 `slackChannel`, `notify.local.json` | [Slack 연동 가이드](slack-setup.md) |
 | Agent 판단 절차 (고객 Runbook) | [sre-agent/](../sre-agent/README.md) 지침 · Skill | [Custom 가이드 4-4](customization.md#4-4-고객-agent로-바꾸기) |
 
 ## 2. 설정 파일
@@ -34,6 +34,12 @@ Copy-Item notify.example.json notify.local.json
 
 ```powershell
 ./scripts/alert-criteria.ps1 -Write
+```
+
+- Slack 봇을 만들어 토큰과 채널 ID를 넣었으면 배포 전에 점검합니다 ([Slack 연동 가이드](slack-setup.md)).
+
+```powershell
+./scripts/check-slack.ps1 -ConfigFile ./config/poc.local.json -NotifyFile ./notify.local.json -Post
 ```
 
 ## 3. PoC 리소스 그룹에 DRY_RUN 배포

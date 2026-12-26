@@ -18,6 +18,8 @@
 // Why the Outlook connector for e-mail: Azure Communication Services Email is retiring (no Email on resources created
 // after 2026-10-23), and Microsoft Graph sendMail needs a tenant-wide application permission.
 //
+// Slack bot: slack/app-manifest.json, setup steps in docs/slack-setup.md. One scope, chat:write.
+//
 // CUSTOMIZE: report text lives in logicapp/notifier.json (Headline, Details). A Slack receiver for thread mentions
 // (comment, Sev change) is the next stage; the message metadata (event_type galaxy_case) already names the case.
 metadata description = 'Case reports to Slack and text webhooks; its run history maps a case to its Slack thread.'

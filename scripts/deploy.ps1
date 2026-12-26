@@ -157,6 +157,9 @@ if (-not $values.notifyEmail -and -not ($onCall.emails -or $onCall.sms -or $onCa
   Write-Warning 'No on-call receivers (onCall in the config file, or -NotifyEmail): alerts reach the Case Opener but nobody is mailed.'
 }
 if ($values.slackChannel -and -not $notify.slackBotToken) { Write-Warning 'slackChannel is set but -NotifyFile has no slackBotToken: every Slack report will fail.' }
+if ($notify.slackBotToken -and -not $values.slackChannel) { Write-Warning '-NotifyFile has slackBotToken but the config has no slackChannel: nothing is reported to Slack.' }
+if ($values.slackChannel -and $values.slackChannel -cnotmatch '^[CG][A-Z0-9]{8,}$') { throw 'slackChannel must be a channel ID such as C0123456789, not a name.' }
+if ($notify.slackBotToken -and -not $notify.slackApi -and $notify.slackBotToken -notmatch '^xoxb-[A-Za-z0-9-]{20,}$') { throw "$NotifyFile slackBotToken is not a bot token (xoxb-...). Check it with scripts/check-slack.ps1 (docs/slack-setup.md)." }
 if ($notify.emails -and -not $values.ContainsKey('emailReports')) { $values.emailReports = $true } # recipients listed: create the mail connection
 
 # The agent verdict (and, in options 2 and 3, a Sev B signal that waits out its window) must still find the open case

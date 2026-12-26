@@ -93,7 +93,7 @@ def main():
                 "alertId": f"/lab/{region}/{reason}", "summary": f"Signals: lab scenario {note}", "action": action}
 
     steps = [
-        (req("C", "us", "fast_path", t1, note="1"), "opened"),
+        (req("C", "us", "fast_path", t1, note="1 <a> & b"), "opened"),  # markup characters must reach Slack escaped
         (req("B", "us", "fast_path", t1 + dt.timedelta(seconds=5), note="2"), "escalated"),
         (req("A", "eu", "fast_path", t3, note="3"), "opened"),
         (req("B", "us", "fast_path", t1 + dt.timedelta(seconds=7), note="4"), "duplicate"),
@@ -148,6 +148,9 @@ def main():
                 where += " WRONG THREAD"
         if not m["hasBearer"]:
             failures += 1
+        if "scenario 1 " in b["text"] and "1 &lt;a&gt; &amp; b" not in b["text"]:
+            failures += 1
+            where += " NOT ESCAPED"
         print(f"  {region} {where}: {b['text'].splitlines()[0]}")
     notifier_runs = runs("la-img-notify", since)
     if real_slack:

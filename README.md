@@ -1,6 +1,6 @@
 # Galaxy Image 이미지 모델 장애 대응 Agent
 
-**아키텍처 설계 · 테스트 종합 가이드 · PoC 개발 표준 구성** · 기준일 2026-12-21
+**아키텍처 설계 · 테스트 종합 가이드 · PoC 개발 표준 구성** · 기준일 2026-12-26
 
 Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에서 감지하고, 심각도(Sev)를 판정해 **Microsoft Support Case를 자동으로 여는** 표준 구성입니다. 1~3안을 비교 시험한 뒤 1안으로 확정하고 실제 Support Case로 검증했습니다. 고객은 이 저장소를 fork해 자기 환경 값과 경보 기준을 넣고 서비스 오픈을 준비합니다.
 
@@ -12,14 +12,14 @@ Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에�
 >    - 2-1. Azure Monitor 경보 → Case Opener(Sev A~C 판정) → Ticket(Support Case 바로 Open) → Slack 보고
 >    - 2-2. SRE Agent(필수)가 지침 · Skill로 재검증해 사후 반영 (유지 · 하향 · 닫기 검토). 사람이 정한 Sev도 같은 기준으로 재검증
 >    - 2-3. 오탐 관리의 핵심은 Alert rule 기준. Alert rule, Case Opener, Agent Skill이 같은 기준 파일을 씀
-> 3. **시험 결과**: 실제 Support Case로 9개 조건 모두 규칙 Sev대로 바로 Open (2026-12-14), 최신 코드 DRY_RUN 종합 시험 9/9 판정과 경보 기준 파일 구조의 실제 Case 접수 확인 (2026-12-21)
+> 3. **시험 결과**: 실제 Support Case로 9개 조건 모두 규칙 Sev대로 바로 Open (2026-12-14), 최신 코드 DRY_RUN 종합 시험 9/9 판정과 경보 기준 파일 구조의 실제 Case 접수 확인 (2026-12-21), 실제 Slack 채널 보고와 실제 Case 접수 · Agent 회신까지 한 번에 확인 (2026-12-26)
 >    - 3-1. Sev A는 경보 후 4~5초, Sev B · C는 13~18초. 오탐은 Agent가 걸러 닫기 검토 메모 · C 하향. 장애 Case를 잘못 내리거나 닫은 경우 0
 >    - 3-2. PoC에서 보완할 2건: 동시 2종 경보의 Sev A 판정, 같은 규칙 반복 경보의 Agent 재조사 ([6장](#6-운영-전에-정할-것) 7 · 8번)
 > 4. **고객 환경에 맞출 부분** (표준 구성에서 바꾸는 곳)
 >    - 4-1. **경보 기준**: [config/alert-criteria.json](config/alert-criteria.json). Sev 단계 · 임계값 · 담당자 호출 규칙 ([경보 기준 바꾸기](docs/alert-criteria.md))
 >    - 4-2. **환경 값**: `config/production.local.json`. 기존 Foundry 계정 · 모델 배포 · Log Analytics · 리전, 담당자(`onCall`), Slack 채널
 >    - 4-3. **Support 접수**: `support.local.json` (Sev A critical은 전화번호 필수), 고객 우선순위(P1–P4) ↔ Azure 심각도 대응
->    - 4-4. **보고 채널**: Slack 봇 토큰 `notify.local.json` (봇은 별도 구성 후 토큰만 넣음)
+>    - 4-4. **보고 채널**: 고객 Slack 봇과 채널. 앱 매니페스트로 봇을 만들고 토큰 · 채널 ID를 넣음 ([Slack 연동 가이드](docs/slack-setup.md))
 >    - 4-5. **Agent 판단**: [sre-agent/](sre-agent/README.md)의 지침 · Skill에 고객 Runbook 반영 (권고 줄 형식은 유지)
 > 5. **오픈 준비 순서**: 고객 리소스에 DRY_RUN 배포 → 실제 리소스 시험으로 기준 조정 → 실제 Case(`-LiveOption 1`) → 서비스 오픈
 >    - 5-1. 운영 전에 정할 것은 [6장](#6-운영-전에-정할-것), 단계별 명령은 [배포 가이드](docs/deployment-guide.md), 바꿀 위치 전체는 [Custom 가이드](docs/customization.md)와 코드의 `CUSTOMIZE:` 표시
@@ -28,7 +28,7 @@ Microsoft Foundry 이미지 모델(`gpt-image-2.5-flare`)의 장애를 Azure에�
 > **처음 받았다면** [고객 리소스 구성 가이드 (PoC)](docs/poc-guide.md)부터 보세요. 자세한 배포 순서는 [배포 가이드](docs/deployment-guide.md)에 있습니다. 경보 기준을 고객 기준으로 바꿀 때는 [경보 기준 바꾸기](docs/alert-criteria.md)를 봅니다. 준비물, 만들어지는 리소스, Alert rule 목록과 기본값, 연락 대상(담당자 · Support 연락처 · Case 보고) 설정, DRY_RUN → 실제 Case 순서가 한 문서에 있습니다.
 
 > [!NOTE]
-> Sev 기준, 임계값, 장애 시나리오, 연락처는 **검증용 Sample**입니다. 서비스 오픈 전에 고객의 장애 등급, 실제 트래픽, 연락 체계에 맞춰 위 3번 항목을 다시 정합니다.
+> Sev 기준, 임계값, 장애 시나리오, 연락처는 **검증용 Sample**입니다. 서비스 오픈 전에 고객의 장애 등급, 실제 트래픽, 연락 체계에 맞춰 위 4번 항목을 다시 정합니다.
 
 ### 저장소 구성과 쓰는 법
 
@@ -40,9 +40,10 @@ sec-galaxy-image-agent/
 ├─ infra/         Bicep. 경보, Case Opener · Ticket · Notifier, 프로브, 가용성 테스트 → infra/README.md
 ├─ logicapp/      워크플로 정의 JSON (Case Opener, Ticket, Notifier, 프로브)와 인터페이스 → logicapp/README.md
 ├─ sre-agent/     SRE Agent 지침과 Skill (Alert Rule과 같은 Sev 표)                  → sre-agent/README.md
-├─ scripts/       deploy.ps1, deploy-sre-agent.ps1, alert-criteria.ps1 (기준 검사)   → scripts/README.md
+├─ scripts/       deploy.ps1, deploy-sre-agent.ps1, alert-criteria.ps1 (기준 검사), check-slack.ps1 → scripts/README.md
+├─ slack/         Slack 봇 앱 매니페스트                                            → docs/slack-setup.md
 ├─ tests/         계약 테스트(CI), 랩 시험 도구 (drill.py, lab-harness, 처음 설계 비교) → tests/README.md
-├─ docs/          PoC · 배포 · 경보 기준 · Custom 가이드, 아키텍처 SVG, 검증 기록  → docs/README.md
+├─ docs/          PoC · 배포 · 경보 기준 · Slack · Custom 가이드, 아키텍처 SVG, 검증 기록  → docs/README.md
 ├─ support.example.json   Support 연락처 템플릿 (support.local.json으로 복사, 커밋 금지)
 └─ notify.example.json    Slack 토큰 · 웹후크 · 보고 메일 주소 템플릿 (notify.local.json으로 복사, 커밋 금지)
 ```
@@ -301,7 +302,7 @@ Ticket 워크플로가 Azure Support API로 연 Case의 접수 메일입니다.
 |---|---|---|
 | 1 | Sev C 범위 | 지금은 프로브나 가용성 테스트만 실패해도 Sev C(minimal) Case를 엶. 담당자 알림만으로 둘지 결정 |
 | 2 | 지연 경보 보완 | 진단 로그 기반 경보가 1회 울리지 않음. 메트릭 기반 경보와 함께 두는 방안 검토 ([문서](https://learn.microsoft.com/azure/azure-monitor/alerts/alerts-troubleshoot-log#a-log-search-alert-didnt-fire-when-it-should-have)) |
-| 3 | 연락 체계 | critical Case용 전화번호, 24시간 연락 수단. **Case 보고 채널은 Slack으로 결정** (봇은 별도 구성 예정, 토큰만 넣으면 동작) |
+| 3 | 연락 체계 | critical Case용 전화번호, 24시간 연락 수단. **Case 보고 채널은 Slack으로 결정** ([Slack 연동 가이드](docs/slack-setup.md)로 봇 생성) |
 | 4 | 2안 전환 기준 | 1안 운영에서 Agent 권고 정확도를 쌓은 뒤 Case 전 Agent 대기(2안) 여부 결정 |
 | 5 | Slack에서 Case 조작 | **사람이 정한 Sev는 규칙 Sev와 같이 다룸으로 결정**: SRE Agent가 지침 · Skill 기준으로 재검증해 유지 · 하향 · 닫기 검토를 반영. 스레드 멘션 수신기(Slack 서명 검증용 Azure Functions)는 다음 단계 |
 | 6 | 고객 우선순위(P1–P4) ↔ Azure 심각도 | 고객이 Alert rule과 함께 결정. 지금은 Sev A critical, B moderate, C minimal ([Ticket](logicapp/case-ticket.json) `Create_support_ticket`, `Raise_severity`, `Lower_severity`에서 바꿈) |

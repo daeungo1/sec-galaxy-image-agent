@@ -61,7 +61,7 @@ Copy-Item notify.example.json notify.local.json   # Case 보고를 쓸 때만
 | `config/alert-criteria.json` | 고객 경보 기준: `sev`, `thresholds`, `onCallSignals` 등 (복사하지 않고 직접 고침) | [경보 기준 바꾸기](alert-criteria.md). 고친 뒤 `./scripts/alert-criteria.ps1 -Write` |
 | `config/production.local.json` | `regions[].accountId`, `deploymentName`, `existingWorkspaceId`, `onCall`, `slackChannel` | 키 설명은 [config/README.md](../config/README.md) |
 | `support.local.json` | `serviceId`, `problemClassificationId`, `contact` | 실제 Case 단계에서만 씀. Sev A는 전화번호가 없으면 moderate로 열림 |
-| `notify.local.json` | `slackBotToken`(Case 보고 채널), `emails`, `webhooks`(보조) | Slack은 배포 설정의 `slackChannel`도 필요. 봇을 아직 만들지 않았으면 비워 두고 나중에 넣어 재배포 |
+| `notify.local.json` | `slackBotToken`(Case 보고 채널), `emails`, `webhooks`(보조) | Slack은 배포 설정의 `slackChannel`도 필요 ([Slack 연동 가이드](slack-setup.md)). 봇을 아직 만들지 않았으면 비워 두고 나중에 넣어 재배포 |
 
 ### 3-2. 미리 보기
 
@@ -185,7 +185,7 @@ az group create -n <리소스 그룹> -l <리전>
 - **담당자**: 경보는 Azure(azure-noreply@microsoft.com)가 보내므로 별도 승인이 없습니다. 같은 사람을 `-NotifyEmail`로도 줄 수 있지만, 설정 파일에 두어야 재배포 때 빠지지 않습니다.
 - **Support 연락처**: Sev A는 critical로 열리며 전화번호가 필수입니다. 24시간 받을 수 있는 번호를 넣습니다.
 - **Case 보고**
-  - Slack(Case 보고 채널): 봇 토큰(`chat:write`)과 채널 ID. Case 첫 보고는 채널, 이후는 같은 스레드. 봇은 별도로 만들어 토큰만 넣으면 됩니다.
+  - Slack(Case 보고 채널): 봇 토큰(`chat:write`)과 채널 ID. Case 첫 보고는 채널, 이후는 같은 스레드. 봇 만들기부터 확인까지는 [Slack 연동 가이드](slack-setup.md)를 따릅니다.
   - 메일: `emails`에 수신자. 보내는 메일함으로 Outlook 연결을 한 번 승인합니다(공용 · 서비스 메일함 권장).
   - 웹후크: Google Chat 등 텍스트 웹후크. 열기 · 격상만 보냅니다.
 
@@ -218,5 +218,5 @@ az group create -n <리소스 그룹> -l <리전>
 | Sev A가 moderate로 열림 | Support 연락처에 전화번호 없음 | `support.local.json` `contact.phoneNumber` |
 | Sev 변경이 거절되어 메모만 남음 | Microsoft 엔지니어가 이미 맡은 Case | 정상 동작. 자체 감시 경보가 담당자에게 알리므로 엔지니어와 직접 조율 |
 | 메일 보고 실패 | Outlook 연결 미승인 | 포털 API 연결 `office365-img-notify` → 권한 부여 → 저장 |
-| Slack 보고 실패 (`not_in_channel`, `invalid_auth`) | 봇 미초대, 토큰 오류 | 채널에 봇 초대, `notify.local.json` 토큰 확인 |
+| Slack 보고 실패 (`not_in_channel`, `invalid_auth`) | 봇 미초대, 토큰 오류 | `scripts/check-slack.ps1 -Post`로 원인 확인 ([Slack 연동 가이드 4장](slack-setup.md#4-점검)) |
 | 지연 경보가 늦거나 안 울림 | 진단 로그 수집 지연 | 정상 범위는 수 분. [README 6장](../README.md#6-운영-전에-정할-것) 2번 참고 |

@@ -7,6 +7,7 @@
 | [deploy.ps1](deploy.ps1) | ① SRE Agent 생성 · 갱신(`deploy-sre-agent.ps1` 호출) ② `infra/main.bicep` 배포 ③ `-LiveOption`이면 Ticket 워크플로에 구독 범위 Support 권한 부여 |
 | [deploy-sre-agent.ps1](deploy-sre-agent.ps1) | Agent(Review 모드, 읽기 전용), Skill(Sev 표는 경보 기준 파일에서), 하위 Agent(지침은 `INSTRUCTIONS.md`), 대응 계획(`img-` 경보만), 고객 Foundry 계정 · 작업 영역 읽기 권한 |
 | [alert-criteria.ps1](alert-criteria.ps1) | `config/alert-criteria.json` 검사, `-Write`로 저장소의 SKILL.md Sev 표 갱신, `-Check`로 어긋남 확인(CI). 두 배포 스크립트가 함께 씀 |
+| [check-slack.ps1](check-slack.ps1) | Slack 봇 토큰 · 권한 점검, `-Post`로 채널에 시험 메시지와 스레드 답글. 토큰은 출력하지 않음 ([Slack 연동 가이드](../docs/slack-setup.md)) |
 
 ## 설정 우선순위
 
@@ -21,6 +22,9 @@ infra/main.bicep 기본값  <  -AlertCriteriaFile (기본 config/alert-criteria.
 ```powershell
 # 경보 기준 검사, SKILL.md Sev 표 갱신
 ./scripts/alert-criteria.ps1 -Write
+
+# Slack 봇 토큰과 채널 점검
+./scripts/check-slack.ps1 -ConfigFile ./config/production.local.json -NotifyFile ./notify.local.json -Post
 
 # 변경 미리 보기
 ./scripts/deploy.ps1 -ConfigFile ./config/production.local.json -WhatIf

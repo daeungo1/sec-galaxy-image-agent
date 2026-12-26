@@ -22,7 +22,7 @@
 | Agent 대기, 중복 차단 | 설정 파일 `sevBWindowSec`, `dedupeMinutes` | 운영 900초, 60분. 중복 차단이 대기보다 길어야 함 |
 | 프로브 | 설정 파일 `probeEnabled`, `probeIntervalMinutes` | 요청 내용(프롬프트, 크기)은 [probe.json](../logicapp/probe.json)의 `Generate` |
 | 담당자 알림 | 설정 파일 `onCall` (`emails`, `sms`, `voice`) | 어떤 규칙이 담당자에게 가는지는 기준 파일 `onCallSignals`. ITSM 웹훅 · Teams는 [alerts.bicep](../infra/modules/alerts.bicep)의 `notify`에 추가 |
-| Case 보고 (Slack, 메일, 웹후크) | 설정 파일 `slackChannel`, `notify.local.json`(`-NotifyFile`) | [notify.example.json](../notify.example.json)을 복사. Slack 봇 토큰(`chat:write`), 메일 수신자 `emails`(배포 후 Outlook 연결 한 번 승인), 텍스트 웹후크(Google Chat 등). 문구는 [notifier.json](../logicapp/notifier.json) `Headline`, `Details`. 커밋 금지 |
+| Case 보고 (Slack, 메일, 웹후크) | 설정 파일 `slackChannel`, `notify.local.json`(`-NotifyFile`) | [notify.example.json](../notify.example.json)을 복사. Slack 봇 토큰([Slack 연동 가이드](slack-setup.md)), 메일 수신자 `emails`(배포 후 Outlook 연결 한 번 승인), 텍스트 웹후크(Google Chat 등). 문구는 [notifier.json](../logicapp/notifier.json) `Headline`, `Details`. 커밋 금지 |
 | Support 연락처 | `support.local.json` | [support.example.json](../support.example.json)을 복사. Sev A(critical)는 전화번호 필수. 커밋 금지 |
 | Case 이름 접두사 | [case-opener.bicep](../infra/modules/case-opener.bicep)의 `service` | `galaxy-image-<리전>-<시각>` 형식 |
 | 태그 | [main.bicep](../infra/main.bicep)의 `tags` | 고객 Azure Policy가 요구하는 태그 |

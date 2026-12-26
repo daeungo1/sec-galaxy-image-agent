@@ -6,7 +6,8 @@
 | [deployment-guide.md](deployment-guide.md) | 배포 가이드: 준비물, 만들어지는 리소스, 배포 순서, Alert rule 목록, 연락 대상, 문제 해결 |
 | [customization.md](customization.md) | Fork 후 Custom 가이드: 무엇을 어디서 바꾸는지, 함께 바꿔야 하는 곳 |
 | [alert-criteria.md](alert-criteria.md) | 경보 기준 바꾸기: `config/alert-criteria.json` 키, 자동으로 맞춰지는 곳, 코드를 고쳐야 하는 경우 |
-| [validation.md](validation.md) | 시험 기록: 2026-12-21 리전별 장부 · 보고 · 실제 경보 메일, 12-14 Sev A~C 즉시 Open, 12-13 이전 구조, 12-10~11 1~3안 비교 |
+| [slack-setup.md](slack-setup.md) | Slack 연동 가이드: 봇 생성(앱 매니페스트), 채널 초대, 토큰 점검, 배포와 확인 |
+| [validation.md](validation.md) | 시험 기록: 2026-12-26 실제 Slack 연동과 실제 Case, 12-21 리전별 장부 · 보고 · 실제 경보 메일, 12-14 Sev A~C 즉시 Open, 12-13 이전 구조, 12-10~11 1~3안 비교 |
 | [architecture.svg](architecture.svg) | 전체 아키텍처 (README 1장) |
 | [options-flow.svg](options-flow.svg), [options-timeline.svg](options-timeline.svg) | 1~3안 흐름과 시간 비교 (README 2장) |
 | [option1-flow.svg](option1-flow.svg) | 1안 처리 흐름과 Sev 표 (README 3장) |

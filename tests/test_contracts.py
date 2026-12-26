@@ -421,6 +421,21 @@ class NotifierTests(unittest.TestCase):
         self.assertNotEqual(slack["Get_thread"]["inputs"]["queries"]["$top"], "1", "$top applies before the filter")
         self.assertIn("Root_ts", self.notifier["outputs"]["threadTs"]["value"])
         self.assertIn("Root_ts", slack["Slack_ok"]["actions"])
+        # Slack reads &, < and > as markup: escape them, & first.
+        text = slack["First_message"]["inputs"]["text"]
+        self.assertLess(text.index("'&amp;'"), text.index("'&lt;'"))
+        self.assertIn("'&gt;'", text)
+
+    def test_slack_app_asks_only_for_what_the_notifier_uses(self) -> None:
+        manifest = json.loads((ROOT / "slack/app-manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["oauth_config"]["scopes"], {"bot": ["chat:write"]})
+        # The Notifier cannot refresh a token, so it must not expire.
+        self.assertFalse(manifest["settings"]["token_rotation_enabled"])
+        check = (ROOT / "scripts/check-slack.ps1").read_text(encoding="utf-8")
+        self.assertIsNone(re.search(r"(Write-Host|throw)\b.*\$token", check), "the token is never printed")
+        bot = manifest["features"]["bot_user"]["display_name"]
+        self.assertIn(f"/invite @{bot}", check)
+        self.assertIn(f"/invite @{bot}", (ROOT / "docs/slack-setup.md").read_text(encoding="utf-8"))
 
     def test_deploy_scripts_grant_agent_scopes_and_keep_secret_files_out(self) -> None:
         agent_ps1 = (ROOT / "scripts/deploy-sre-agent.ps1").read_text(encoding="utf-8")
